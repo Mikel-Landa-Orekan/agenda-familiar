@@ -25,7 +25,7 @@ async function api(op,p={},auth=token){
 }
 function welcome(msg=''){
  data=null;document.body.classList.remove('ready');$('nav').innerHTML=''
- app.innerHTML='<section class="welcome"><img src="icon.png" width=90 alt=""><h1>'+title+'</h1><p>'+e(msg)+'</p><p>Instala la agenda y después activa este dispositivo con tu invitación privada.</p><ol><li>Android · Chrome → ⋮ → Añadir a pantalla de inicio → Instalar.</li><li>iPhone · Safari → Compartir → Añadir a pantalla de inicio. Copia antes tu enlace.</li></ol>'+button('install','Instalar aplicación','main')+'<form id="claim"><label>Enlace de invitación<input type=password name=invite autocomplete=off placeholder="Pega aquí tu enlace" value="'+e(get('pending')||'')+'"></label><button>Activar este dispositivo</button></form><small>La invitación solo sirve una vez. Pídela a quien administra el calendario.</small></section>'
+ app.innerHTML='<section class="welcome"><img src="icon.png" width=90 alt=""><h1>'+title+'</h1><p>'+e(msg)+'</p><p>Instala la agenda y después activa este dispositivo con tu invitación privada.</p><ol><li>Android · Chrome → ⋮ → Añadir a pantalla de inicio → Instalar.</li><li>iPhone · Safari → Compartir → Añadir a pantalla de inicio. Copia antes tu enlace.</li></ol>'+(get('pending')?button('copyInvite','Copiar invitación'):'')+button('install','Instalar aplicación','main')+'<form id="claim"><label>Enlace de invitación<input type=password name=invite autocomplete=off placeholder="Pega aquí tu enlace" value="'+e(get('pending')||'')+'"></label><button>Activar este dispositivo</button></form><small>La invitación solo sirve una vez. Pídela a quien administra el calendario.</small></section>'
 }
 async function load(){
  const id=++seq
@@ -133,6 +133,7 @@ async function notify(on){
 }
 async function act(a){
  const [op,v]=a.split(':')
+ if(op==='copyInvite'){try{await navigator.clipboard.writeText(get('pending'));flash('Código copiado. Instala y abre la agenda desde su icono.')}catch{flash('Copia el enlace del QR desde la cámara.')}return}
  if(op==='install'){if(install){await install.prompt();install=null}else alert('Android · Abre el menú de Chrome y pulsa Añadir a pantalla de inicio → Instalar.\niPhone · En Safari pulsa Compartir → Añadir a pantalla de inicio.');return}
  if(op==='cancel')return modal.close()
  if(op==='unlink'){
@@ -144,7 +145,7 @@ async function act(a){
  if(op==='push'||op==='unpush')return notify(op==='push')
  if(op==='widget'){
   let key=await api('widget')
-  modal.innerHTML='<h2>Widget Android</h2><p>En la aplicación Widget Agenda pega este código de un solo uso. Caduca en diez minutos.</p><input readonly value="'+key+'">'+button('copy','Copiar código')+button('cancel','Cerrar')
+  modal.innerHTML='<h2>Widget Android</h2><p><a href="https://github.com/Mikel-Landa-Orekan/agenda-familiar/releases/download/widget-v1/Widget-Agenda.apk">Descargar Widget Agenda para Android (APK)</a></p><p>En la aplicación Widget Agenda pega este código de un solo uso. Caduca en diez minutos.</p><input readonly value="'+key+'">'+button('copy','Copiar código')+button('cancel','Cerrar')
   modal.showModal();return
  }
  if(op==='copy'){await navigator.clipboard.writeText(modal.querySelector('input').value);$('dialog button').textContent='Copiado';return}
