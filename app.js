@@ -11,7 +11,7 @@ const first=d=>d.slice(0,7)+'-01',next=(d,n=1)=>first(shift(first(d),n>0?32:-1))
 const pad=n=>String(n).padStart(2,'0')
 const hex=a=>Array.from(new Uint8Array(a),x=>x.toString(16).padStart(2,'0')).join('')
 let day=today(),token=get('token'),inv=new URLSearchParams(location.hash.slice(1)).get('invite'),data,tab=get('start')||'home',seq=0,install,loading=false
-if(inv&&/^[a-f0-9]{64}$/.test(inv)){save('pending',inv);history.replaceState(null,'',location.pathname)}
+if(inv&&/^[a-f0-9]{64}$/.test(inv)){if(!token)save('pending',inv);history.replaceState(null,'',location.pathname)}
 if(tab==='last')tab=get('last')||'home'
 let user=()=>['desktop','owner'].includes(data?.role),family=()=>['mother','child'].includes(data?.role)
 const scopes=()=>data.scopes.filter(k=>!(get('hide')||'').split(',').includes(k))
@@ -21,15 +21,78 @@ const opt=(values,value)=>Object.entries(values).map(([v,n])=>'<option value="'+
 function flash(t){$('#notice').textContent=t;clearTimeout(flash.t);flash.t=setTimeout(()=>$('#notice').textContent='',4700)}
 async function api(op,p={},auth=token){
  const r=await fetch(base,{method:'POST',headers:{apikey,'content-type':'application/json'},cache:'no-store',body:JSON.stringify({op,p,token:auth}),signal:AbortSignal.timeout(18000)})
- const j=await r.json();if(!r.ok)throw Error(j.code==='P0001'?j.message:'No se pudo completar la operación');return j
+ const j=await r.json();if(!r.ok)throw Object.assign(Error(j.code==='P0001'?j.message:'No se pudo completar la operación'),{denied:j.code==='P0001'});return j
 }
-function welcome(msg=''){
- data=null;document.body.classList.remove('ready');$('nav').innerHTML=''
- app.innerHTML='<section class="welcome"><img src="icon.png" width=90 alt=""><h1>'+title+'</h1><p>'+e(msg)+'</p><p>Instala la agenda y después activa este dispositivo con tu invitación privada.</p><ol><li>Android · Chrome → ⋮ → Añadir a pantalla de inicio → Instalar.</li><li>iPhone · Safari → Compartir → Añadir a pantalla de inicio. Copia antes tu enlace.</li></ol>'+(get('pending')?button('copyInvite','Copiar invitación'):'')+button('install','Instalar aplicación','main')+'<form id="claim"><label>Enlace de invitación<input type=password name=invite autocomplete=off placeholder="Pega aquí tu enlace" value="'+e(get('pending')||'')+'"></label><button>Activar este dispositivo</button></form><small>La invitación solo sirve una vez. Pídela a quien administra el calendario.</small></section>'
+const standalone=()=>navigator.standalone===true||matchMedia('(display-mode: standalone)').matches
+const ios=/iPad|iPhone|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1)
+const android=/Android/i.test(navigator.userAgent)
+const embedded=/; wv\)|FBAN|FBAV|Instagram|GSA\//i.test(navigator.userAgent)
+const valid=v=>/^[a-f0-9]{64}$/.test(v||'')
+let installed=false,connecting=false,nowReady=false
+function welcome(message='',controls=''){
+ document.body.classList.remove('ready')
+ $('nav').innerHTML=''
+ app.innerHTML='<section class="welcome"><img src="icon.png" width="82" alt=""><h1>'+title+'</h1><p role="status">'+e(message)+'</p>'+controls+'</section>'
 }
+function installPanel(){
+ if(standalone()||installed)return ''
+ const how=ios?'En Safari pulsa <b>Compartir → Añadir a pantalla de inicio</b>.':'En Chrome pulsa <b>⋮ → Añadir a pantalla de inicio → Instalar</b>.'
+ return '<section class="install">'+(nowReady?'<strong>✓ Agenda vinculada</strong>':'<strong>Tu agenda en el móvil</strong>')+(install?button('install','Instalar','main'):'<p>'+how+'</p>')+'</section>'
+}
+function syncInstall(){
+ const panel=$('.install')
+ if(panel)panel.outerHTML=installPanel()
+}
+function help(){
+ return '<details class="rescue"><summary>¿Ya tienes una invitación?</summary><form id="claim"><label>Enlace privado<input type="password" name="invite" autocomplete="off" required></label><button>Abrir agenda</button></form></details>'
+}
+function unpaired(){
+ if(standalone()&&ios)return welcome('Si copiaste la invitación en Safari, pulsa aquí para abrir tu agenda.',button('paste','Pegar y abrir','main')+help())
+ welcome(own?'Escanea el QR de tu ordenador con la cámara del móvil. Lo encontrarás en Calendarios → Acceso familiar → Mi Android → Generar QR y enlace.':'Abre el enlace privado que te ha enviado Mikel o escanea su QR con la cámara del móvil.',help())
+}
+async function connect(force=false){
+ if(connecting)return
+ if(token)return load()
+ const code=get('pending')
+ if(!valid(code))return unpaired()
+ if(!force&&!standalone()){
+  if(embedded)return welcome('Vuelve al mensaje y abre el enlace original con '+(ios?'Safari':'Chrome')+' para vincular tu móvil.')
+  if(ios)return welcome('Para tener la agenda en tu iPhone, copia la invitación antes de añadir el icono.',button('copyInvite','Copiar invitación','main')+button('openHere','Usar solo en Safari'))
+  if(!android)return welcome('Para instalarla en tu teléfono abre el enlace en el móvil. Si continúas aquí, la invitación se usará en este navegador.',button('openHere','Abrir en este navegador','main'))
+ }
+ connecting=true
+ welcome('Abriendo tu agenda…')
+ try{
+  const k=get('attempt')||hex(crypto.getRandomValues(new Uint8Array(32)))
+  save('attempt',k)
+  const hash=hex(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(k)))
+  try{await api('claim',{hash,personal:own},code)}
+  catch(err){
+   if(!err.denied)throw err
+   // The server may have linked this device before an interrupted response.
+   await api('read',{from:today(),to:today()},k)
+  }
+  save('token',k);token=k;inv=null
+  for(const key of ['pending','attempt'])localStorage.removeItem(prefix+key)
+  nowReady=true
+  await load()
+ }catch(err){
+  if(err.denied){
+   localStorage.removeItem(prefix+'pending');localStorage.removeItem(prefix+'attempt')
+   welcome('La invitación ya se utilizó o caducó. Abre la agenda en el dispositivo vinculado o solicita un QR nuevo.',help())
+  }else welcome('No hemos podido abrir la agenda. Comprueba tu conexión y vuelve a intentarlo.',button('openHere','Reintentar','main'))
+ }finally{connecting=false}
+}
+function acceptLink(value){
+ const code=value.trim().split('#invite=').pop()
+ if(!valid(code))throw Error('El enlace está incompleto. Abre el original o escanea el QR.')
+ save('pending',code)
+ return connect(true)
+}
+
 async function load(){
  const id=++seq
- if(!token)return welcome()
+ if(!token)return connect()
  const from=first(day),to=shift(next(day),30)
  try{
  const result=await api('read',{from,to})
@@ -39,6 +102,7 @@ async function load(){
  }catch(err){
  if(id!==seq)return
  data=null;modal.close();$('nav').innerHTML=''
+ if(err.denied&&inv&&valid(inv)){localStorage.removeItem(prefix+'token');token=null;save('pending',inv);inv=null;connecting=false;return connect()}
  app.innerHTML='<article><h2>Agenda no disponible</h2><p>'+e(err.message)+'</p><p>Comprueba Internet o solicita una nueva invitación si el acceso ha caducado.</p>'+button('reload','Reintentar')+button('unlink','Cambiar vinculación')+'</article>'
  }
 }
@@ -79,13 +143,13 @@ function inbox(){
  return '<h1>Avisos</h1>'+(family()?button('new','Nuevo mensaje','main'):'')+data.messages.map(m=>'<article><small>'+e(m.name)+' · '+e(m.state)+'</small><h2>'+format(m.day)+(m.last_day!==m.day?' — '+format(m.last_day):'')+'</h2><p>'+e(m.body)+'</p>'+e(m.reply)+(user()&&m.state==='pendiente'?button('reply:'+m.id,'Responder'):'')+'</article>').join('')+
  data.alerts.map(x=>'<article><small>'+new Date(x.at).toLocaleString('es-ES')+'</small><p>'+e(x.body)+'</p></article>').join('')+(!data.messages.length&&!data.alerts.length?'<article>Sin avisos pendientes.</article>':'')
 }
-function settings(){return '<h1>Ajustes</h1><article><h2>'+e(data.name)+'</h2><label>Al abrir<select id="start">'+opt({home:'Resumen de hoy',calendar:'Calendario mensual',book:'Agenda manuscrita',last:'Última vista'},get('start')||'home')+'</select></label><h3>Mis calendarios</h3>'+data.scopes.map(k=>'<label class="check"><input type=checkbox data-scope="'+k+'" '+(scopes().includes(k)?'checked':'')+'>'+labels[k]+'</label>').join('')+'</article><article>'+button('push','Activar notificaciones')+button('unpush','Desactivar notificaciones')+(user()?button('widget','Vincular widget Android'):'')+button('install','Cómo instalar')+button('unlink','Desvincular teléfono')+'</article><small>Los permisos se gestionan desde el ordenador. Esta agenda requiere Internet.</small>'}
+function settings(){return installPanel()+'<h1>Ajustes</h1><article><h2>'+e(data.name)+'</h2><label>Al abrir<select id="start">'+opt({home:'Resumen de hoy',calendar:'Calendario mensual',book:'Agenda manuscrita',last:'Última vista'},get('start')||'home')+'</select></label><h3>Mis calendarios</h3>'+data.scopes.map(k=>'<label class="check"><input type=checkbox data-scope="'+k+'" '+(scopes().includes(k)?'checked':'')+'>'+labels[k]+'</label>').join('')+'</article><article>'+button('push','Activar notificaciones')+button('unpush','Desactivar notificaciones')+(user()?button('widget','Vincular widget Android'):'')+button('unlink','Desvincular teléfono')+'</article><small>Los permisos se gestionan desde el ordenador. Esta agenda requiere Internet.</small>'}
 function render(){
  const nav={home:['⌂','Hoy'],calendar:['▦','Mes'],book:['✎','Agenda'],inbox:['♡','Avisos'],settings:['⚙','Ajustes']}
  if(!nav[tab])tab='home'
  $('#brand').textContent=title
  $('nav').innerHTML=Object.entries(nav).map(([k,[i,t]])=>button(k,'<b>'+i+'</b>'+t+(k==='inbox'&&data.messages.some(m=>m.state==='pendiente')?' •':''),tab===k?'active':'')).join('')
- app.innerHTML=({calendar,book,home,inbox,settings})[tab]()
+ app.innerHTML=(nowReady&&tab!=='settings'?installPanel():'')+({calendar,book,home,inbox,settings})[tab]()
  save('last',tab)
 }
 function openForm(id,heading,content){
@@ -105,14 +169,8 @@ function reply(id){
 }
 async function submit(form){
  let d=Object.fromEntries(new FormData(form)),op=form.id
- if(op==='claim'){
-  const code=d.invite.trim().split('#invite=').pop()
-  if(!/^[a-f0-9]{64}$/.test(code))throw Error('Pega la invitación completa')
-  const k=hex(crypto.getRandomValues(new Uint8Array(32))),hash=hex(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(k)))
-  const result=await api('claim',{hash,personal:own},code)
-  save('token',k);token=k;localStorage.removeItem(prefix+'pending')
-  if(!get('start'))tab='settings'
- }else{
+ if(op==='claim')return acceptLink(d.invite)
+ {
   if(op==='change'||op==='decide'){
    if(op==='decide')d.scope='custody'
    d.revision=data.revision;d.value=d.reset?null:value(d)
@@ -133,8 +191,24 @@ async function notify(on){
 }
 async function act(a){
  const [op,v]=a.split(':')
- if(op==='copyInvite'){try{await navigator.clipboard.writeText(get('pending'));flash('Código copiado. Instala y abre la agenda desde su icono.')}catch{flash('Copia el enlace del QR desde la cámara.')}return}
- if(op==='install'){if(install){await install.prompt();install=null}else alert('Android · Abre el menú de Chrome y pulsa Añadir a pantalla de inicio → Instalar.\niPhone · En Safari pulsa Compartir → Añadir a pantalla de inicio.');return}
+ if(['home','calendar','book','inbox','settings'].includes(op))nowReady=false
+ if(op==='openHere')return connect(true)
+ if(op==='paste'){
+  let v
+  try{v=await navigator.clipboard.readText()}catch{if($('.rescue'))$('.rescue').open=true;flash('Pega la invitación en el campo.');return}
+  return acceptLink(v)
+ }
+ if(op==='copyInvite'){
+  try{await navigator.clipboard.writeText(get('pending'));welcome('Invitación copiada. En Safari pulsa Compartir → Añadir a pantalla de inicio. Abre el nuevo icono y pulsa «Pegar y abrir».')}
+  catch{welcome('Copia el enlace original desde el mensaje. En Safari pulsa Compartir → Añadir a pantalla de inicio. Abre el icono y pulsa «Pegar y abrir».')}
+  return
+ }
+ if(op==='install'&&install){
+  const ev=install;install=null
+  await ev.prompt()
+  if((await ev.userChoice).outcome==='accepted'){installed=true;flash('Abre tu agenda desde el nuevo icono.')}
+  syncInstall();return
+ }
  if(op==='cancel')return modal.close()
  if(op==='unlink'){
   if(confirm('Necesitarás una nueva invitación. ¿Desvincular?')){
@@ -184,9 +258,10 @@ document.addEventListener('change',ev=>{
 let x
 app.ontouchstart=ev=>{x=ev.touches[0].clientX}
 app.ontouchend=ev=>{const dx=ev.changedTouches[0].clientX-x;if(['book','calendar'].includes(tab)&&data&&Math.abs(dx)>85)run(()=>act(dx<0?'next':'prev'))}
-addEventListener('beforeinstallprompt',ev=>{ev.preventDefault();install=ev})
+addEventListener('beforeinstallprompt',ev=>{ev.preventDefault();install=ev;syncInstall()})
+addEventListener('appinstalled',()=>{installed=true;syncInstall()})
 addEventListener('offline',()=>{if(token){seq++;data=null;modal.close();app.innerHTML='<article>Sin conexión. La agenda necesita Internet.</article>';$('nav').innerHTML=''}})
-addEventListener('online',load)
-document.addEventListener('visibilitychange',()=>{if(!document.hidden&&!modal.open&&!loading&&token)load()})
+addEventListener('online',()=>{if(!connecting)load()})
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&!modal.open&&!loading&&!connecting&&token)load()})
 if('serviceWorker'in navigator)navigator.serviceWorker.register('./sw.js').catch(()=>{})
-load()
+if(document.prerendering)document.addEventListener('prerenderingchange',()=>load(),{once:true});else load()
