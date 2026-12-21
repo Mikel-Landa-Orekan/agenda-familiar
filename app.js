@@ -11,7 +11,7 @@ const first=d=>d.slice(0,7)+'-01',next=(d,n=1)=>first(shift(first(d),n>0?32:-1))
 const pad=n=>String(n).padStart(2,'0')
 const hex=a=>Array.from(new Uint8Array(a),x=>x.toString(16).padStart(2,'0')).join('')
 let day=today(),token=get('token'),inv=new URLSearchParams(location.hash.slice(1)).get('invite'),data,tab=get('start')||'home',seq=0,install,loading=false
-if(inv&&/^[a-f0-9]{64}$/.test(inv)){if(!token)save('pending',inv);history.replaceState(null,'',location.pathname)}
+if(inv&&/^[a-f0-9]{64}$/.test(inv)){if(!token){save('pending',inv);save('family',new URLSearchParams(location.search).get('family')==='other'?'other':'father')};history.replaceState(null,'',location.pathname)}
 if(tab==='last')tab=get('last')||'home'
 let user=()=>['desktop','owner'].includes(data?.role),family=()=>['mother','child'].includes(data?.role)
 const scopes=()=>data.scopes.filter(k=>!(get('hide')||'').split(',').includes(k))
@@ -96,6 +96,7 @@ async function connect(force=false){
  }finally{connecting=false}
 }
 function acceptLink(value){
+ if(value.includes('#invite='))save('family',value.includes('?family=other#')?'other':'father')
  const code=value.trim().split('#invite=').pop()
  if(!valid(code))throw Error('El enlace está incompleto. Abre el original o escanea el QR.')
  save('pending',code)
@@ -118,16 +119,81 @@ async function load(){
  app.innerHTML='<article><h2>Agenda no disponible</h2><p>'+e(err.message)+'</p><p>Comprueba Internet o solicita una nueva invitación si el acceso ha caducado.</p>'+button('reload','Reintentar')+button('unlink','Cambiar vinculación')+'</article>'
  }
 }
+const palette=()=>({owner:'father',mother:'other',child:'both'})[data.role]||(get('family')==='other'?'other':'father')
 const person=v=>v==='father'?(user()?'Conmigo':'Con papá'):v==='other'?(data.role==='mother'?'Conmigo':'Con mamá'):'Por acordar'
-function describe(k,o){
- if(k!=='custody')return o
- if(!o)return ''
- const meals={breakfast:'desayuno',lunch:'comida',snack:'merienda',dinner:'cena'}
- return [person(o.status),user()&&o.label&&!o.label.includes('progenitor')?o.label:'',(o.meals||[]).map(k=>meals[k]||k).join(', '),o.overnight?'Noche con papá':'',o.pickup?'Recogida '+o.pickup:'',o.delivery?'Entrega '+o.delivery:'',...(o.holiday||[])].filter(Boolean).join(' · ')
+const words=new Intl.ListFormat('es',{type:'conjunction'})
+const cap=s=>s.charAt(0).toUpperCase()+s.slice(1)
+const end=s=>/[.!?]$/.test(s)?s:s+'.'
+function hour(t){
+ const [h,m]=t.split(':').map(Number)
+ if(![0,15,30,45].includes(m)||h>23)return (h===1?'la ':'las ')+t
+ const names=['doce','una','dos','tres','cuatro','cinco','seis','siete','ocho','nueve','diez','once']
+ return (h%12===1?'la ':'las ')+names[h%12]+({0:'',15:' y cuarto',30:' y media',45:' y cuarenta y cinco'})[m]+(h<6?' de la madrugada':h<12?' de la mañana':h<13?' del mediodía':h<21?' de la tarde':' de la noche')
 }
+function custodyText(o){
+ const child=data.role==='child',mom=data.role==='mother',parent=user()
+ const who=parent?'contigo':'con papá',lines=[]
+ if(o.status==='pending')return 'Todavía falta acordar con quién estará Nerea este día.'.replace('estará Nerea',child?'estarás':'estará Nerea')
+ if(o.status==='other')lines.push(child?'Pasas el día con mamá.':mom?'Nerea estará contigo.':'Nerea estará con mamá.')
+ else{
+  if(o.pickup)lines.push('A '+hour(o.pickup)+(parent?' recoges a Nerea':child?' te recoge papá':' papá recoge a Nerea')+(o.schoolPickup?' en el colegio':'')+'.')
+  if(!o.pickup&&!o.meals?.length&&!o.overnight)lines.push(child?'Estarás con papá.':'Nerea estará '+who+'.')
+  if(o.meals?.length){
+   const verbs=child?['desayunarás','comerás','merendarás','cenarás']:['desayunará','comerá','merendará','cenará']
+   const meals=['breakfast','lunch','snack','dinner'].flatMap((m,i)=>o.meals.includes(m)?[verbs[i]]:[])
+   if(meals.length)lines.push(cap((child||lines.length?'':'Nerea ')+words.format(meals))+' '+who+'.')
+  }
+  if(o.delivery)lines.push((parent?'Llevas a Nerea':child?'Papá te lleva':'Papá lleva a Nerea')+' de vuelta a '+hour(o.delivery)+'.')
+  if(o.overnight)lines.push('Esta noche '+(child?'duermes':lines.length?'duerme':'Nerea duerme')+' '+who+'.')
+  if(o.confirmed===false)lines.push('El horario está pendiente de confirmar.')
+ }
+ if(o.holiday?.length)lines.push(end(o.holiday.join(' · ')))
+ return lines.join(' ')
+}
+function describe(k,o,d){
+ if(!o)return ''
+ if(k==='custody')return custodyText(o)
+ const child=data.role==='child'
+ const when=(d===today()?'Hoy, '+format(d,{weekday:'long'})+', ':'El '+format(d,{weekday:'long'})+' ')
+ if(k==='school'){
+  const school={'Día lectivo':child?'tienes clase.':'Nerea tiene clase.','Sin clase':child?'no tienes clase.':'Nerea no tiene clase.','Vacaciones escolares':'hay vacaciones escolares.'}
+  return school[o]?when+school[o]:end(o.trim())
+ }
+ if(k==='birthday')return o.split(' · ').filter(Boolean).map(s=>{
+  const name=s.trim().replace(/^cumpleaños\s+(de(?:l)?\s+)?/i,'')
+  return 'Recuerda que es el cumpleaños '+(/^cumpleaños del /i.test(s)?'del ':'de ')+end(name)
+ }).join(' ')
+ if(k==='extra')return o.split('\n').filter(Boolean).map(line=>{
+  let [activity,...detail]=line.split(' · ')
+  const match=detail.join(' ').match(/(?:de|desde)\s+(\d\d?:\d\d)\s+(?:a|hasta)\s+(\d\d?:\d\d)/i)
+  const place=detail.join(' ').replace(match?.[0]||'','').replace(/\(\d+ horas?\)/,'').trim()
+  activity=activity.trim().replace(/^matematicas$/i,'Matemáticas')
+  const where=place.replace(/^(?:en )?casa de /i,'en casa de ').replace(/^en casa de Mikel$/i,user()?'en tu casa':'en casa de Mikel').replace(/^en casa de Miryam$/i,data.role==='mother'?'en tu casa':'en casa de Miryam')
+  return end((child?'Tienes ':'Nerea tiene ')+activity+(match?' desde '+hour(match[1])+' hasta '+hour(match[2]):'')+(where?(/^en /i.test(where)?' ':' · ')+where:''))
+ }).join('\n')
+ if(k==='work'){
+  const text=[...new Set(o.split(' · '))].join(' · ')
+  return end((user()?'Tu jornada':'Trabajo de Mikel')+' · '+text)
+ }
+ return o
+}
+function tone(status){
+ if(!status)return 'missing'
+ if(status==='pending')return 'pending'
+ return palette()==='both'||palette()===status?status:'plain'
+}
+function keys(){
+ const group=palette(),pairs=[]
+ if(group!=='other')pairs.push(['father','Con papá'])
+ if(group!=='father')pairs.push(['other','Con mamá'])
+ if(group!=='both')pairs.push(['plain',group==='father'?'Con mamá':'Con papá'])
+ return [...pairs,['pending','Por acordar'],['missing','Sin datos']]
+}
+function legend(){return scopes().includes('custody')?'<div class="keyline">'+keys().map(([cls,label])=>'<span><i class="'+cls+'"></i>'+label+'</span>').join('')+'</div>':''}
+
 function notes(d){
  const info=data.days[d];if(!info)return '<p>Sin planificación disponible para esta fecha.</p>'
- return scopes().map(k=>{const s=describe(k,info[k]);return s?'<div class="note '+k+'"><i>'+glyph[k]+'</i><div><small>'+labels[k]+'</small><b>'+e(s)+'</b></div></div>':''}).join('')||'<p>Sin anotaciones visibles.</p>'
+ return scopes().map(k=>{const s=describe(k,info[k],d);return s?'<div class="note '+k+'"><i>'+glyph[k]+'</i><div><small>'+labels[k]+'</small><b>'+e(s)+'</b></div></div>':''}).join('')||'<p>Sin anotaciones visibles.</p>'
 }
 function picker(){return '<div class="picker">'+button('prev','‹')+'<input aria-label="Fecha" type="date" min="2020-01-01" max="2198-12-31" id="day" value="'+day+'">'+button('now','Hoy')+button('next','›')+'</div>'}
 function controls(){return data.days[day]?(user()?button('edit','✎ Editar día','main'):family()?button('new','Informar o pedir un cambio','main'):''):''}
@@ -141,21 +207,97 @@ function home(){
 }
 function calendar(){
  let d=first(day),offset=(new Date(d+'T12:00:00').getDay()+6)%7
- let html='<article class="month"><h2>'+format(d,{month:'long',year:'numeric'})+'</h2>'+picker()+'<div class="grid">'+[...'LMXJVSD'].map(v=>'<b>'+v+'</b>').join('')+'<span></span>'.repeat(offset)
+ let html='<article class="month"><div class="monthTitle"><h2>'+format(d,{month:'long',year:'numeric'})+'</h2>'+button('annual','PDF · Año '+day.slice(0,4))+'</div>'+picker()+'<div class="grid">'+[...'LMXJVSD'].map(v=>'<b>'+v+'</b>').join('')+'<span></span>'.repeat(offset)
  for(;first(d)===first(day);d=shift(d,1)){
   const item=data.days[d],status=scopes().includes('custody')&&item?.custody?.status
-  html+=button('pick:'+d,Number(d.slice(8))+'<small>'+scopes().filter(k=>k!=='custody'&&item?.[k]&&!(k==='school'&&item[k]==='Día lectivo')).map(k=>glyph[k]).join('')+'</small>',[status||'',d===today()?'today':'',d===day?'chosen':''].join(' '))
+  html+=button('pick:'+d,Number(d.slice(8))+'<small>'+scopes().filter(k=>k!=='custody'&&item?.[k]&&!(k==='school'&&item[k]==='Día lectivo')).map(k=>glyph[k]).join('')+'</small>',[scopes().includes('custody')?tone(status):'',d===today()?'today':'',d===day?'chosen':''].join(' '))
  }
- return html+'</div>'+(scopes().includes('custody')?'<p class="legend">🟢 Papá　🟠 Mamá　○ Por acordar</p>':'')+'</article><article><h2>'+format(day)+'</h2>'+notes(day)+controls()+'</article>'
+ return html+'</div>'+legend()+'</article><article><h2>'+format(day)+'</h2>'+notes(day)+controls()+'</article>'
 }
 function book(){
- return picker()+'<section class="cover"><div class="leaf"><h1>'+format(day)+'</h1>'+notes(day)+controls()+'</div><div class="leaf right"><h1>'+format(shift(day,1))+'</h1>'+notes(shift(day,1))+'</div></section><div class="ends">'+button('prev','‹ Anterior')+button('next','Siguiente ›')+'</div>'
+ return '<div class="bookbar"><input aria-label="Fecha" type="date" min="2020-01-01" max="2198-12-31" id="day" value="'+day+'">'+button('now','Hoy')+controls()+'</div><section class="cover"><div class="leaf"><h1>'+format(day)+'</h1>'+notes(day)+'</div><div class="leaf right"><h1>'+format(shift(day,1))+'</h1>'+notes(shift(day,1))+'</div><div class="pageTurn">'+button('prev','‹ Anterior')+button('next','Siguiente ›')+'</div></section>'
 }
+// The same A4 artwork is used for preview, printing and download.
+const fills={father:'#c9ebda',other:'#ffe0c2',pending:'#c9ced2',plain:'#ffffff',missing:'#f6f5f2'}
+async function annual(){
+ const year=day.slice(0,4)
+ const r=await api('read',{from:year+'-01-01',to:year+'-12-31'})
+ if(!Object.keys(r.days).length)throw Error('No hay días disponibles para este año.')
+ const visible=scopes().filter(k=>r.scopes.includes(k))
+ if(!visible.length)throw Error('Elige al menos un calendario en Ajustes.')
+ const canvas=document.createElement('canvas')
+ canvas.width=2970;canvas.height=2100
+ const c=canvas.getContext('2d')
+ const box=(x,y,w,h,fill)=>{c.fillStyle=fill;c.fillRect(x,y,w,h)}
+ const write=(s,x,y,sz,colour='#173b40',align='center',weight=600)=>{
+  c.fillStyle=colour;c.font=weight+' '+sz+'px Arial, sans-serif';c.textAlign=align;c.textBaseline='middle';c.fillText(s,x,y)
+ }
+ const show=visible.includes('custody'),brand=own?'#145752':'#733858'
+ box(0,0,2970,2100,'#ffffff')
+ write(title,70,72,61,brand,'left',700)
+ write('Calendario familiar  /  '+year,2900,72,49,brand,'right')
+ const events={school:['C','Día escolar especial o sin clase','#22559b'],work:['T','Anotación laboral','#674494'],birthday:['★','Cumpleaños','#9c5412'],extra:['E','Extraescolar','#a33956']}
+ for(let m=0;m<12;m++){
+  const x=70+(m%4)*712,y=150+Math.floor(m/4)*589
+  const d=year+'-'+pad(m+1)+'-01'
+  const offset=(new Date(d+'T12:00:00').getDay()+6)%7
+  box(x,y,693,64,brand)
+  write(cap(format(d,{month:'long'})),x+346,y+33,38,'white')
+  box(x,y+64,693,47,'#f1ede5')
+  ;[...'LMXJVSD'].forEach((a,i)=>write(a,x+49+i*99,y+88,27,i>4?'#974123':brand))
+  box(x,y+111,693,444,'#cad3d3')
+  for(let i=0;i<42;i++){
+   const px=x+i%7*99,py=y+111+Math.floor(i/7)*74,s=shift(d,i-offset)
+   if(first(s)!==d){box(px+1,py+1,97,72,'#fafaf9');continue}
+   const item=r.days[s],kind=show?tone(item?.custody?.status):item?'plain':'missing'
+   box(px+1,py+1,97,72,fills[kind])
+   if(!item){write('–',px+49,py+35,25,'#929da0');continue}
+   const badges=Object.keys(events).filter(k=>visible.includes(k)&&item[k]&&!(k==='school'&&item[k]==='Día lectivo')&&!(k==='work'&&item[k]==='Fin de semana habitual'))
+   write(Number(s.slice(-2)),px+49,py+(badges.length?24:37),34,kind==='missing'?'#879294':'#19393e')
+   badges.forEach((k,j)=>write(events[k][0],px+49+(j-(badges.length-1)/2)*22,py+56,21,events[k][2]))
+  }
+ }
+ if(show)keys().forEach(([k,label],i)=>{const x=70+i*465;box(x,1935,42,38,'#a5b3b0');box(x+2,1937,38,34,fills[k]);write(label,x+60,1955,30,brand,'left')})
+ let pos=70
+ for(const [k,[mark,label,color]] of Object.entries(events))if(visible.includes(k)){
+  write(mark+'  '+label,pos,2027,28,color,'left');pos+=c.measureText(mark+'  '+label).width+70
+ }
+ write('–  Sin datos o fuera del periodo compartido',2900,2027,27,'#495f63','right')
+ const jpg=canvas.toDataURL('image/jpeg',.97)
+ if(!jpg.startsWith('data:image/jpeg'))throw Error('No se pudo preparar la hoja.')
+ const url=URL.createObjectURL(pdfSheet(jpg))
+ modal.classList.add('annual')
+ modal.innerHTML='<h2>Calendario de '+year+'</h2><p>Una hoja A4 horizontal con tus calendarios visibles.</p><div id="preview"></div><div class="paperActions"><a download="Agenda-'+year+'.pdf">Guardar PDF</a>'+button('print','Imprimir')+button('cancel','Cerrar')+'</div>'
+ canvas.setAttribute('aria-label','Vista previa del año '+year);modal.querySelector('#preview').replaceWith(canvas)
+ modal.querySelector('a').href=url
+ modal.addEventListener('close',()=>{URL.revokeObjectURL(url);modal.classList.remove('annual');modal.replaceChildren()},{once:true})
+ modal.showModal()
+}
+function pdfSheet(jpeg){
+ const image=Uint8Array.from(atob(jpeg.split(',')[1]),ch=>ch.charCodeAt(0))
+ const encoder=new TextEncoder(),chunks=[],offsets=[0]
+ let n=0
+ function put(s){const bytes=typeof s==='string'?encoder.encode(s):s;chunks.push(bytes);n+=bytes.length}
+ function obj(i,s){offsets[i]=n;put(i+' 0 obj\n'+s+'\n')}
+ put('%PDF-1.4\n')
+ obj(1,'<< /Type /Catalog /Pages 2 0 R >>\nendobj')
+ obj(2,'<< /Type /Pages /Count 1 /Kids [3 0 R] >>\nendobj')
+ obj(3,'<< /Type /Page /Parent 2 0 R /MediaBox [0 0 841.89 595.28] /Resources << /XObject << /Year 4 0 R >> >> /Contents 5 0 R >>\nendobj')
+ obj(4,'<< /Type /XObject /Subtype /Image /Width 2970 /Height 2100 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length '+image.length+' >>\nstream')
+ put(image);put('\nendstream\nendobj\n')
+ const draw='q 841.89 0 0 595.28 0 0 cm /Year Do Q\n'
+ obj(5,'<< /Length '+draw.length+' >>\nstream');put(draw+'endstream\nendobj\n')
+ const start=n
+ put('xref\n0 6\n0000000000 65535 f \n'+offsets.slice(1).map(x=>String(x).padStart(10,'0')+' 00000 n \n').join('')+'trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n'+start+'\n%%EOF\n')
+ return new Blob(chunks,{type:'application/pdf'})
+}
+
 function inbox(){
  return '<h1>Avisos</h1>'+(family()?button('new','Nuevo mensaje','main'):'')+data.messages.map(m=>'<article><small>'+e(m.name)+' · '+e(m.state)+'</small><h2>'+format(m.day)+(m.last_day!==m.day?' — '+format(m.last_day):'')+'</h2><p>'+e(m.body)+'</p>'+e(m.reply)+(user()&&m.state==='pendiente'?button('reply:'+m.id,'Responder'):'')+'</article>').join('')+
  data.alerts.map(x=>'<article><small>'+new Date(x.at).toLocaleString('es-ES')+'</small><p>'+e(x.body)+'</p></article>').join('')+(!data.messages.length&&!data.alerts.length?'<article>Sin avisos pendientes.</article>':'')
 }
-function settings(){return installPanel()+'<h1>Ajustes</h1><article><h2>'+e(data.name)+'</h2><label>Al abrir<select id="start">'+opt({home:'Resumen de hoy',calendar:'Calendario mensual',book:'Agenda manuscrita',last:'Última vista'},get('start')||'home')+'</select></label><h3>Mis calendarios</h3>'+data.scopes.map(k=>'<label class="check"><input type=checkbox data-scope="'+k+'" '+(scopes().includes(k)?'checked':'')+'>'+labels[k]+'</label>').join('')+'</article><article>'+button('push','Activar notificaciones')+button('unpush','Desactivar notificaciones')+(user()?button('widget','Vincular widget Android'):'')+button('unlink','Desvincular teléfono')+'</article><small>Los permisos se gestionan desde el ordenador. Esta agenda requiere Internet.</small>'}
+function privateInvite(){return location.origin+location.pathname+(get('family')==='other'?'?family=other':'')+'#invite='+get('pending')}
+function settings(){return installPanel()+'<h1>Ajustes</h1><article><h2>'+e(data.name)+'</h2><label>Al abrir<select id="start">'+opt({home:'Resumen de hoy',calendar:'Calendario mensual',book:'Agenda manuscrita',last:'Última vista'},get('start')||'home')+'</select></label>'+(data.role==='reader'&&data.scopes.includes('custody')?'<label>Colores de custodia<select id="family">'+opt({father:'Familia de Mikel',other:'Familia de Miryam'},palette())+'</select></label>':'')+'<h3>Mis calendarios</h3>'+data.scopes.map(k=>'<label class="check"><input type=checkbox data-scope="'+k+'" '+(scopes().includes(k)?'checked':'')+'>'+labels[k]+'</label>').join('')+'</article><article>'+button('push','Activar notificaciones')+button('unpush','Desactivar notificaciones')+(user()?button('widget','Vincular widget Android'):'')+button('unlink','Desvincular teléfono')+'</article><small>Los permisos se gestionan desde el ordenador. Esta agenda requiere Internet.</small>'}
 function render(){
  const nav={home:['⌂','Hoy'],calendar:['▦','Mes'],book:['✎','Agenda'],inbox:['♡','Avisos'],settings:['⚙','Ajustes']}
  if(!nav[tab])tab='home'
@@ -169,12 +311,12 @@ function openForm(id,heading,content){
  modal.showModal()
 }
 const dates=(d=day)=>input('day','Desde',d,'date')+input('end','Hasta',d,'date')
-function custodyFields(c={}){return '<label>Custodia<select name="status">'+opt({father:'Con papá',other:'Con mamá',pending:'Por acordar'},c.status||'pending')+'</select></label><label class="check"><input type=checkbox name=night '+(c.overnight?'checked':'')+'>Noche con papá</label>'+input('pickup','Recogida',c.pickup,'time')+input('delivery','Entrega',c.delivery,'time')+Object.entries({breakfast:'Desayuno',lunch:'Comida',snack:'Merienda',dinner:'Cena'}).map(([k,n])=>'<label class="check"><input type=checkbox name="'+k+'" '+(c.meals?.includes(k)?'checked':'')+'>'+n+' con papá</label>').join('')}
+function custodyFields(c={}){return '<label>Custodia<select name="status">'+opt({father:'Con papá',other:'Con mamá',pending:'Por acordar'},c.status||'pending')+'</select></label><label class="check"><input type=checkbox name=night '+(c.overnight?'checked':'')+'>Noche con papá</label>'+input('pickup','Recogida',c.pickup,'time')+'<label class="check"><input type=checkbox name=schoolPickup '+(c.schoolPickup?'checked':'')+'>Recogida en el colegio</label>'+input('delivery','Entrega',c.delivery,'time')+Object.entries({breakfast:'Desayuno',lunch:'Comida',snack:'Merienda',dinner:'Cena'}).map(([k,n])=>'<label class="check"><input type=checkbox name="'+k+'" '+(c.meals?.includes(k)?'checked':'')+'>'+n+' con papá</label>').join('')}
 function editFields(k){
  const old=data.days[day][k]
  $('#fields').innerHTML=k==='custody'?custodyFields(old):'<label>'+labels[k]+'<textarea name=text maxlength=900>'+e(old||'')+'</textarea></label>'
 }
-function value(d){return d.scope==='custody'?{label:d.status==='father'?'Con papá':d.status==='other'?'Con mamá':'Por acordar',status:d.status,meals:['breakfast','lunch','snack','dinner'].filter(k=>d[k]),overnight:!!d.night,pickup:d.pickup,delivery:d.delivery}:d.text}
+function value(d){return d.scope==='custody'?{label:d.status==='father'?'Con papá':d.status==='other'?'Con mamá':'Por acordar',status:d.status,meals:['breakfast','lunch','snack','dinner'].filter(k=>d[k]),overnight:!!d.night,schoolPickup:!!d.schoolPickup,pickup:d.pickup,delivery:d.delivery}:d.text}
 function reply(id){
  const m=data.messages.find(m=>m.id===id)
  openForm('decide','Responder a la solicitud','<p>'+e(m.body)+'</p><p>'+m.day+' — '+m.last_day+'</p><input type=hidden name=id value="'+m.id+'"><label>Decisión<select name=state>'+opt({rechazada:'Rechazar',alternativa:'Proponer alternativa',aceptada:'Aceptar y modificar custodia'},'alternativa')+'</select></label><label>Respuesta<textarea name=reply maxlength=900></textarea></label><fieldset hidden><legend>Nuevo reparto para todo el intervalo</legend>'+custodyFields()+'</fieldset>')
@@ -203,11 +345,13 @@ async function notify(on){
 }
 async function act(a){
  const [op,v]=a.split(':')
- if(['home','calendar','book','inbox','settings'].includes(op))nowReady=false
+ if(['home','calendar','book','inbox','settings'].includes(op)){nowReady=false;$('#notice').textContent=''}
  if(op==='copyOriginal'){
-  try{await navigator.clipboard.writeText(location.origin+location.pathname+'#invite='+get('pending'));flash('Enlace copiado. Ábrelo en tu navegador habitual.')}catch{flash('Abre el enlace original desde el mensaje o el QR.')}
+  try{await navigator.clipboard.writeText(privateInvite());flash('Enlace copiado. Ábrelo en tu navegador habitual.')}catch{flash('Abre el enlace original desde el mensaje o el QR.')}
   return
  }
+ if(op==='annual')return annual()
+ if(op==='print'){if(typeof window.print==='function')window.print();else flash('Guarda el PDF e imprime desde el visor.');return}
  if(op==='openHere')return connect(true)
  if(op==='paste'){
   let v
@@ -215,7 +359,7 @@ async function act(a){
   return acceptLink(v)
  }
  if(op==='copyInvite'){
-  try{await navigator.clipboard.writeText(get('pending'));welcome('Invitación copiada. En Safari pulsa Compartir → Añadir a pantalla de inicio. Si aparece «Abrir como app web», actívalo. Pulsa Añadir, abre el icono y pulsa «Pegar y abrir».')}
+  try{await navigator.clipboard.writeText(privateInvite());welcome('Invitación copiada. En Safari pulsa Compartir → Añadir a pantalla de inicio. Si aparece «Abrir como app web», actívalo. Pulsa Añadir, abre el icono y pulsa «Pegar y abrir».')}
   catch{welcome('Copia el enlace original desde el mensaje. En Safari pulsa Compartir → Añadir a pantalla de inicio. Abre el icono y pulsa «Pegar y abrir».')}
   return
  }
@@ -259,7 +403,8 @@ async function act(a){
      await sheet.animate(frames,{duration:530,easing:'ease-in'}).finished}
    }
  }
- if(['pick','prev','next','day'].includes(op)&&data?.days[day]&&tab!=='calendar'){render();return}
+ if(tab==='book'&&['prev','next','day'].includes(op))window.scrollTo(0,0)
+ if(['pick','prev','next','day'].includes(op)&&data?.days[day]&&data.days[shift(day,1)]&&tab!=='calendar'){render();return}
  await load()
 }
 function run(fn){if(loading)return;loading=true;Promise.resolve().then(fn).catch(err=>{if(modal.open)alert(err.message);else flash(err.message)}).finally(()=>loading=false)}
@@ -269,6 +414,7 @@ document.addEventListener('change',ev=>{
  const t=ev.target
  if(t.id==='scope')editFields(t.value)
  if(t.name==='state')modal.querySelector('fieldset').hidden=t.value!=='aceptada'
+ if(t.id==='family'){save('family',t.value);flash('Colores guardados')}
  if(t.id==='start'){save('start',t.value);flash('Pantalla inicial guardada')}
  if(t.id==='day'&&t.value&&t.validity.valid){day=t.value;run(load)}
  if(t.dataset.scope)save('hide',[...document.querySelectorAll('[data-scope]:not(:checked)')].map(x=>x.dataset.scope).join(','))
