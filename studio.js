@@ -17,7 +17,7 @@ function template(n=0){
  const [hide,paper,material,rule,mark]=presets[n]
  return {hide:n?hide:binding(),paper,material,rule,mark:n?mark:'',opacity:10,blur:0,zoom:48,mx:50,my:50,line:'#6296ad',gap:28,weight:1,title:'Mi agenda',subtitle:designs[n],foil:'#ffe3a3',ink:'#194270',font:0,trim:1,auto:false}
 }
-let db={},state={},available=false,editing=false,closed=false,selected=-1,pen='',undo=[],draft,topic='dogs',q='',size=4,paint='#a93660',saving=false
+let db={},state={},available=false,editing=false,closed=false,selected=-1,pen='',undo=[],draft,topic='welcome',q='',size=4,paint='#a93660',saving=false
 const current=()=>editing?draft:db
 const style=(d=day)=>previewing()?{...template(),hide:'#864522'}:{...template(),...current().years?.[d.slice(0,4)]}
 const items=()=>current().items||[]
@@ -37,9 +37,9 @@ async function sync(){
 }
 async function commit(content){receive(await remote('save',{content,revision:state.revision||0}))}
 function initialize(){
- draft=structuredClone(db);draft.items??=[];draft.years??={};draft.years[yr()]=style();editing=true;selected=-1;undo=[];pen=''
+ draft=structuredClone(db);draft.items??=[];draft.years??={};draft.years[yr()]=style();editing=true;selected=-1;undo=[];redo=[];pen=''
 }
-function snapshot(){undo.push(structuredClone(draft));if(undo.length>24)undo.shift()}
+function snapshot(){redo=[];undo.push(structuredClone(draft));if(undo.length>24)undo.shift()}
 const sheets=new Map()
 function count(d){
  if(previewing())return 1
@@ -153,7 +153,18 @@ function piece(o,i){
  el.dataset.i=i;el.classList.toggle('behind',!!o.behind)
  const inner=document.createElement('span')
  const art=o.stamp?atelier.byId.get(o.stamp):Number.isInteger(o.art)?scrapbook.entries[o.art]:null
- if(art){
+
+ el.dataset.finish=Math.max(0,Math.min(16,Number(o.finish)||0))
+ el.classList.toggle('pinned',!!o.lock)
+ if(o.magicId&&fiesta.byId.has(o.magicId)){
+  inner.innerHTML=fiesta.svg(fiesta.byId.get(o.magicId))
+ }else if(o.postal&&Object.hasOwn(postales,o.postal)){
+  const img=new Image();img.src='../iruna/'+o.postal+'.jpg';img.alt=postales[o.postal][0];img.draggable=false
+  inner.append(img)
+  if(!o.hideName){const cap=document.createElement('small');cap.textContent=o.text;inner.append(cap)}
+ }else if(art&&o.magic&&fiesta.adaptable.has(art.group)){
+  inner.innerHTML=fiesta.adapt(art,!!o.hideName)
+ }else if(art){
   const img=new Image();img.src=o.stamp&&o.hideName?art.picture(true):art.src;img.alt=art.text;img.draggable=false;inner.append(img)
  }else if(o.path){
   const svg=document.createElementNS('http://www.w3.org/2000/svg','svg')
@@ -165,13 +176,15 @@ function piece(o,i){
   svg.append(path);inner.append(svg)
  }else if(pic(o.photo)){const img=new Image();img.src=o.photo;img.draggable=false;inner.append(img)}
  else {inner.textContent=o.text;inner.style.color=color(o.color,'#282133');inner.style.fontFamily=fonts[o.font]||'Ink'}
+ if(o.photo&&o.text&&['polaroid','cutPhoto'].includes(o.kind)){const caption=document.createElement('small');caption.textContent=o.text;inner.append(caption)}
  if(o.kind==='bubble'){
   el.dataset.shape=+o.shape||0
   el.style.setProperty('--bubble',color(o.fill,'#fffdf4'))
  }
  el.append(inner)
+ if(editing&&i!==selected&&o.bundle&&o.bundle===item()?.bundle)el.classList.add('pileChosen')
  if(i===selected&&editing&&!o.lock){const grip=document.createElement('b');grip.textContent='↘';el.append(grip)}
- position(el,o);return el
+ position(el,o);if(i>=0||i===-5)fiesta.bind(el,o);return el
 }
 function position(el,o){
  Object.assign(el.style,{left:o.x+'%',top:o.y+'%',width:o.w+'%',height:o.path?o.h+'%':'auto',transform:`translate(-50%,-50%) rotate(${+o.r||0}deg)`})
@@ -180,6 +193,7 @@ function position(el,o){
 }
 function decorate(root,d,front=false){
  const s=style(d),layer=root.querySelector('.artwork')
+ if(!previewing()&&!front){const theme=current().themes?.findLast(t=>t.from<=d&&d<=t.to&&t.sheet===sheet(d));if(theme){s.rule=theme.rule;s.paper=theme.paper}}
  if(!layer)return
  const css=(k,v)=>root.style.setProperty('--'+k,v)
  css('paper',color(s.paper,'#fffdf3'));css('line',color(s.line,'#6296ad')+'55');css('gap',s.gap+'px');css('weight',s.weight+'px');css('ink',color(s.ink,'#194270'));css('foil',color(s.foil,'#ffe3a3'))
@@ -209,8 +223,84 @@ function bookView(){
  const s=style()
  return `<section class="cover ${closed?'shut':'opened'}" data-hide="${+s.material}" data-trim="${+s.trim}">${closed?face():`<div class="gutter"></div><div class="spread">${pages(editRight&&landscape.matches?shift(day,-1):day)}</div>`}</section>${editing?toolbar():''}`
 }
+
+function tool(action,glyph,title,label=title,extra=''){
+ return `<button type="button" class="kitBtn" title="${e(title)}" aria-label="${e(title)}" data-art="${e(action)}" ${extra}>${toolIcon(glyph)}${label?`<span>${e(label)}</span>`:''}</button>`
+}
 function toolbar(){
- return `${layerBar()}<div class="artbar">${btn('gallery','🌟 Pegatinas')}${btn('photo','📷 Foto')}${btn('text','Aa Nota')}${btn('speech','Bocadillo')}${btn('pen','✎ Dibujo')}${btn('design',closed?'Tapa':'Papel')}${btn('layers','Capas')}${closed?'':sheetTools(day)}${btn('undo','↶')}${btn('cancel','Cancelar')}${btn('save','Guardar ✓')}</div>`
+ const obj=item()
+ let primary=tool('gallery','Sticker','Pegatinas')+tool('photo','Camera','Foto')+tool('text','Type','Escribir')+tool('speech','MessageCircle','Bocadillo')+tool('pen','Brush','Dibujar')+tool('design','Palette',closed?'Tapa':'Papel')+tool('layers','Layers','Capas')+(closed?'':sheetTools(day))
+ if(pen)primary=tool('stop','Check','Terminar trazo','Terminar')+tool('pen','PenLine','Trazo')+primary
+ if(obj)primary=tool('props','SlidersHorizontal','Ajustar')+tool('motion','Sparkles','Animación','Animar')+tool('layers','Layers','Capas')+tool('clone','Copy','Duplicar')+tool('rotate','RotateCw','Girar 15 grados','Girar')+primary.replace(tool('layers','Layers','Capas'),'')
+ const q=obj?`<div class="quickTools">${tool('deselect','ArrowLeft','Salir de selección','')}${layerBar()}${tool('removeItem','Trash2','Eliminar pegatina','Eliminar',obj.lock?'disabled':'')}</div>`:''
+ return `${q}<div class="artbar kitBar"><div class="rail">${primary}</div><div class="kitEnd">${tool('moreTools','Ellipsis','Más opciones','Más')}${tool('undo','Undo2','Deshacer','',!undo.length?'disabled':'')}${tool('redo','Redo2','Rehacer','',!redo.length?'disabled':'')}${tool('cancel','X','Cancelar','')}${tool('save','Check','Guardar','')}</div></div>`
+}
+function moreTools(){
+ panel('Herramientas',`<div class="toolGrid">${tool('gallery','Sticker','Pegatinas')+tool('topic:live','Sparkles','Animadas')+tool('topic:local','MapPin','Pamplona')+tool('topic:mine','FolderHeart','Mis creaciones')+tool('photo','ImagePlus','Foto')+tool('text','Type','Escribir')+tool('speech','MessageCircle','Bocadillo')+tool('pen','Brush','Dibujar')+tool('design','Palette',closed?'Tapa':'Papel')+tool('templates','SwatchBook','Plantillas')+tool('layers','Layers','Capas')+tool('group','Shapes','Agrupar')+tool('pasteCopy','Copy','Pegar','Pegar',clipboard.length?'':'disabled')+tool('prefs','Settings','Movimiento')+tool('export','ImagePlus','Exportar')+tool('magnify','ZoomIn','Lupa')+tool('present','Expand','Presentación')+tool('credits','Camera','Créditos')+(closed?'':tool('sheets:'+day,'NotebookPen','Hojas del día'))}</div>`)
+}
+function erase(){
+ if(!item()||item().lock)return
+ snapshot()
+ const gone=members(item()).filter(part=>!part.lock)
+ draft.items=draft.items.filter(o=>!gone.includes(o));selected=-1;repaint()
+ const snack=document.createElement('div')
+ snack.className='undoToast';snack.innerHTML='Eliminado '+btn('undo','Deshacer')
+ $('.cover').append(snack)
+ setTimeout(()=>snack.remove(),4400)
+}
+let redo=[],clipboard=[],routeMode=false,zooming=false
+const members=o=>o?.bundle?items().filter(x=>x.bundle===o.bundle&&matches(x,day,closed)):[o].filter(Boolean)
+function motionPanel(){
+ const o=item()
+ const can=fiesta.adaptable.has(atelier.byId.get(o.stamp)?.group)
+ const allow=!['famous','arts','history','champions','tv','cinemaArt'].includes(atelier.byId.get(o.stamp)?.group)
+ const toggle=(k,t)=>`<label class="tick"><input type="checkbox" data-field="${k}" ${o[k]?'checked':''}>${t}</label>`
+ panel('Movimiento',`<div class="demoMotion"></div><section data-fields="item" class="motionPanel">
+ ${can?toggle('magic','Animación del dibujo'):''}
+ ${allow?select('fx','Efecto extra',['Sin efecto','Flotar','Balanceo','Latido','Saltar','Girar','Aparecer'],o.fx||0):''}
+ ${select('play','Reproducción',['Al abrir la hoja','Al tocar','Imagen fija'],o.play||0)}
+ ${select('chime','Sonido al iniciar',['Silencio','Burbuja','Campanillas','Tambor'],o.chime||0)}
+ ${range('speed','Velocidad (%)',o.speed||100,25,250)+range('delay','Retardo (s)',o.delay||0,0,20)}
+ ${range('loops','Repeticiones',o.loops||0,0,20)}${toggle('reverse','Sentido inverso')}
+ ${['memo','bubble','tape'].includes(o.kind)?toggle('writing','Escritura animada'):''}
+ ${o.route?range('travel','Duración de la ruta (s)',o.travel||6,2,30)+toggle('returnTrip','Ida y vuelta'):''}
+ </section><div class="looks">${allow?btn('trace',toolIcon('Route')+(o.route?'Redibujar recorrido':'Dibujar recorrido')):''}${o.route?btn('untrace','Quitar recorrido'):''}${btn('prefs','Preferencias de movimiento')}</div><small>Las rutas se reproducen al salir del editor. Con 0 repeticiones se repite siempre, o una vez al tocar. El sonido se activa en Preferencias.</small>`)
+ refreshDemo()
+}
+function refreshDemo(){
+ const el=$('.demoMotion')
+ if(!el||!modal.open||!item())return
+ el.replaceChildren(piece({...item(),play:item().play===2?2:0,loops:0,delay:0,route:null,chime:0,x:50,y:50,w:27,h:65,r:0},-5));fiesta.sweep()
+}
+function preferences(){
+ const cfg=fiesta.prefs()
+ const toggles=[['stop','Pausar todas las animaciones'],['eco','Movimiento suave y ahorro de batería'],['sound','Sonidos al reproducir'],['night','Luz cálida de lectura']]
+ panel('Preferencias del taller',`<div class="prefs">${toggles.map(([k,t])=>`<label><input data-pref="${k}" type="checkbox" ${cfg[k]?'checked':''}>${t}</label>`).join('')}</div><p>Se guardan en este dispositivo. La agenda respeta la opción de reducir movimiento del teléfono.</p>`)
+}
+function trace(){
+ routeMode=true;pen='';modal.close()
+ const layer=$('.editing .decal.chosen')?.closest('.artwork')
+ if(!layer){routeMode=false;return}
+ const svg=document.createElementNS('http://www.w3.org/2000/svg','svg')
+ svg.setAttribute('viewBox','0 0 1000 1000');svg.setAttribute('preserveAspectRatio','none')
+ svg.classList.add('traceMap')
+ svg.innerHTML='<polyline fill="none" stroke="#d5415d" stroke-width="6" stroke-dasharray="9 6" stroke-linecap="round"/>'
+ layer.append(svg)
+ const area=layer.getBoundingClientRect(),points=[[item().x,item().y]]
+ const hint=document.createElement('div');hint.className='traceHint';hint.innerHTML='Dibuja el camino con el dedo '+btn('stopTrace','Cancelar')
+ $('.cover').append(hint)
+ let start=false
+ const sample=ev=>{
+  if(!start)return
+  const p=pt(ev,area).map(n=>Math.round(n*10)/10),last=points.at(-1)
+  if(Math.hypot(p[0]-last[0],p[1]-last[1])<1.3)return
+  if(points.length>=195)points.splice(1,points.length-1,...points.slice(1).filter((_,i)=>i%2===0))
+  points.push(p);svg.firstChild.setAttribute('points',points.map(([x,y])=>x*10+','+y*10).join(' '))
+ }
+ svg.onpointerdown=ev=>{ev.stopPropagation();start=true;svg.setPointerCapture(ev.pointerId);sample(ev)}
+ svg.onpointermove=sample
+ svg.onpointerup=ev=>{if(!start)return;sample(ev);start=false;routeMode=false;if(points.length>1){snapshot();item().route=points}render()}
+ svg.onpointercancel=()=>{start=false;routeMode=false;render()}
 }
 let welcoming=false,openingTimer
 function enter(){
@@ -224,6 +314,7 @@ function mount(){
  if(welcoming&&closed&&tab==='book'){
   openingTimer=setTimeout(()=>{if(welcoming&&closed&&tab==='book'&&!editing)$('.front [data-art=open]')?.click()},1450)
  }
+ document.body.classList.toggle('warmAgenda',!!fiesta.prefs().night)
  const cover=$('.cover')
  if(!cover)return
  const s=style()
@@ -242,9 +333,7 @@ function mount(){
  if(closed)decorate(root,day,true);else paintPages(cover)
  if(closed)root.querySelector('.emboss').style.fontFamily=fonts[s.font]||'Ink'
  if(editing){
-  const bar=$('.artbar')
-  if(item())bar.insertAdjacentHTML('afterbegin',btn('props','Ajustar ✦'))
-  if(pen)bar.insertAdjacentHTML('afterbegin',btn('stop','Terminar trazo'))
+  const bar=$('.artbar .rail')
   bar.scrollLeft=0
  }
 }
@@ -252,6 +341,14 @@ function panel(name,html){
  modal.className='artpanel'
  modal.innerHTML=`<div class="arttop"><h2>${e(name)}</h2>${btn('exit','Listo ✓')}</div>`+html
  if(!modal.open)modal.showModal()
+ updateRanges();fiesta.sweep()
+}
+function updateRanges(){
+ for(const input of modal.querySelectorAll('input[type=range][data-field]')){
+  let out=input.parentNode.querySelector('output')
+  if(!out){out=document.createElement('output');input.before(out)}
+  out.textContent=input.value
+ }
 }
 function repaint(){modal.close();render()}
 function add(o){
@@ -278,61 +375,272 @@ function design(){
 
 let cinema=[]
 
-const clean=s=>s.toLowerCase().normalize('NFD').replace(/\p{M}/gu,'')
-const cardRef=o=>o.stamp?'stamp:'+o.stamp:Number.isInteger(o.art)?'art:'+o.art:o.emoji
+
+const clean=s=>String(s||'').toLowerCase().normalize('NFD').replace(/\p{M}/gu,'')
+const cardRef=o=>o.magicId?'magic:'+o.magicId:o.postal?'postal:'+o.postal:o.stamp?(o.magic?'dance:':'stamp:')+o.stamp:Number.isInteger(o.art)?'art:'+o.art:o.emoji
 function pick(o){
- add(o)
  const ref=cardRef(o)
+ add({...o,finish:galleryStyle})
  draft.recent=[ref,...(draft.recent||[]).filter(n=>n!==ref)].slice(0,48)
+ if(multi){
+  gallery();$('.tiles').scrollTop=restTop
+  $('#groupName').textContent='Añadida ✓'
+ }
 }
-let galleryPage=0
+let galleryPage=0,multi=false,restTop=0,galleryStyle=0,compact=0,swatch=''
+const finishes=['Original','Vintage','Garabato','Acuarela','Neón','Holográfico','Purpurina','Vinilo','Bordado','Relieve','Cristal','Dorado','Cromo','Papel','Troquelado','Esquina doblada','Tinta azul']
 const sections=[
- ['Mi álbum',[['f','Favoritas'],['r','Recientes'],['cinema','Mis palomiteros']]],
+ ['Mi taller',[['welcome','Destacadas'],['live','Todas las animadas'],['local','Pamplona e Iruña'],['postal','Postales reales'],['mine','Mis creaciones'],['pics','Mis fotos'],['f','Favoritas'],['r','Recientes'],['cinema','Mis palomiteros']]],
+ ['Con movimiento',[...fiesta.groups,...atelier.packs.filter(p=>fiesta.adaptable.has(p.id)).map(p=>['live-'+p.id,p.name+' · '+p.count])]],
  ['Colecciones',atelier.packs.map(p=>[p.id,p.name+' · '+p.count])],
  ['Ilustraciones',scrapbook.packs.map(([name],i)=>['art'+i,name])],
  ['Emojis',kinds.flatMap((k,i)=>k?[[String(i),k]]:[])]
 ]
-const shortcuts=[['f','♥ Favoritas'],['r','Recientes'],['dogs','Perros'],['cats','Gatos'],['tv','Series'],['cinema','Palomiteros'],['cars','Coches'],['world','Ciudades'],['rides','Atracciones'],['famous','Famosos']]
+const shortcuts=[['welcome','Para ti'],['live','▷ Animadas'],['local','Pamplona'],['rojillo','Osasuna'],['fiesta','San Fermín'],['comparsa','Comparsa'],['postal','Postales'],['f','♥ Favoritas'],['r','Recientes'],['mine','Mis creaciones'],['pics','Mis fotos'],['dogs','Perros'],['cats','Gatos'],['tv','Series'],['cinema','Palomiteros'],['cars','Coches'],['world','Ciudades'],['rides','Atracciones'],['famous','Famosos']]
+const animated=[
+ ...fiesta.entries.map(s=>({ref:'magic:'+s.id,topic:s.topic,name:s.name,search:s.search,magicId:s.id})),
+ ...atelier.entries.filter(s=>fiesta.adaptable.has(s.group)).map(s=>({ref:'dance:'+s.id,topic:'live-'+s.group,name:s.text,search:s.search,art:s}))
+].map(s=>({...s,animated:true,search:s.search+' animado animada movimiento'}))
+const cityPhotos=Object.entries(postales).map(([id,[name]])=>({ref:'postal:'+id,topic:'postal',name,search:clean(name+' pamplona iruña navarra foto postal '+(['4','75'].includes(id)?'osasuna':'')+(['5','70','72','77','89'].includes(id)?' san fermín fiestas':'')),postal:id}))
 const catalogue=[
  ...atelier.entries.map(s=>({ref:'stamp:'+s.id,topic:s.group,name:s.text,search:s.search,art:s})),
  ...scrapbook.entries.map((s,i)=>({ref:'art:'+i,topic:'art'+s.group,name:s.text,search:clean(s.name+' '+s.text),art:s})),
+ ...animated,...cityPhotos,
  ...stickers.map(([emoji,name,group,tags],i)=>({ref:i,topic:String(group),name,search:clean([name,emoji,tags].join(' ')),emoji}))
 ]
 const byRef=new Map(catalogue.map(s=>[s.ref,s]))
+const featured=['magic:fireworks0','magic:balloon3','magic:plane0','magic:luxe.helium2','magic:pets.dog1','magic:luxe.guirnalda','magic:iruna.ayto','magic:fiesta.giant','magic:rojillo.campo','magic:fun2','dance:dogs.111','dance:cats.73','magic:gift3','magic:wheel2','magic:pop8','magic:fairy6','magic:heart0','magic:music3','magic:flower2','magic:butterfly2','magic:rocket4','magic:rain1','magic:lights0','magic:orbit1','magic:disco5','magic:candle0','magic:confetti2'].map(k=>byRef.get(k)).filter(Boolean)
+const localTopics=['iruna','fiesta','comparsa','rojillo','navarra','live-navarra','postal']
+let listed=[]
 function gallery(){
- const options=sections.map(([name,group])=>`<optgroup label="${name}">${group.map(([id,text])=>`<option value="${id}" ${id===topic?'selected':''}>${e(text)}</option>`).join('')}</optgroup>`).join('')
- panel('Pegatinas',`<div class="finder">
+ const options=[...sections,['Mis carpetas',(draft.folders||[]).map((f,i)=>['custom'+i,f.name])]].map(([name,group])=>`<optgroup label="${name}">${group.map(([id,text])=>`<option value="${id}" ${id===topic?'selected':''}>${e(text)}</option>`).join('')}</optgroup>`).join('')
+ panel('El taller de Nerea',`<div class="finder">
  <input id="findArt" type="search" autocomplete="off" placeholder="Busca en todo el álbum…" aria-label="Buscar en todo el álbum" value="${e(q)}">
  <select aria-label="Colección" id="collections">${options}</select>
  <div class="packs">${shortcuts.map(([id,t])=>btn('topic:'+id,t)).join('')}</div>
+ <div class="kitOptions"><select id="finishGallery" aria-label="Acabado de la pegatina">${list(finishes,galleryStyle)}</select>
+ <select id="colourFilter" aria-label="Filtrar por color">${[['','Color'],['rojo','Rojo'],['oro','Oro'],['rosa','Rosa'],['verde','Verde'],['azul','Azul'],['violeta','Violeta']].map(([key,title])=>'<option value="'+key+'" '+(key===swatch?'selected':'')+'>'+title+'</option>').join('')}</select>
+ <button data-art="dense" title="Tamaño de las miniaturas" aria-label="Tamaño de las miniaturas">${toolIcon('Grid2X2')}</button>
+ <button data-art="random" title="Una al azar" aria-label="Una al azar">${toolIcon('Dices')}</button>
+ <button data-art="multi" aria-pressed="${multi}" title="Añadir varias sin cerrar el taller">Varias${multi?' ✓':''}</button></div>
  <div class="cataloguePager"><span id="groupName" role="status"></span><div id="pager"></div></div></div>
- ${topic==='cinema'?btn('bucketPhoto','＋ Foto de palomitero'):''}<div class="tiles"></div>`)
- modal.classList.add('gallery')
+ <div class="tileInfo"></div><div class="tiles"></div>`)
+ modal.classList.add('gallery','workshop')
  results()
  const chosen=$('.packs button[aria-pressed=true]')
- if(chosen&&topic!=='dogs')chosen.parentNode.scrollLeft=Math.max(0,chosen.offsetLeft-chosen.parentNode.offsetLeft-120)
+ if(chosen)chosen.parentNode.scrollLeft=Math.max(0,chosen.offsetLeft-chosen.parentNode.offsetLeft-90)
+}
+function renderCard(s){
+ const label=e(s.name)
+ const fav=(draft.favs||[]).includes(s.ref)?'<i aria-hidden="true">♥</i>':''
+ if(s.emoji)return `<button data-art="sticker:${s.ref}" title="${label}" aria-label="${label}">${s.emoji}${fav}</button>`
+ let content
+ if(s.magicId)content=fiesta.svg(fiesta.byId.get(s.magicId))
+ else if(s.animated)content=fiesta.adapt(s.art,false)
+ else if(s.creation)content='<span class="miniCreation"></span>'
+ else content=`<img loading="lazy" src="${s.art?s.art.src:s.postal?'../iruna/'+s.postal+'.jpg':s.photo}" alt="${label}">`
+ return `<button class="illustration" data-art="${e(s.ref)}" title="${label}" aria-label="${label}${s.animated?' · Animada':''}"><span class="miniArt" data-finish="${galleryStyle}">${content}</span>${s.animated||s.photo||s.postal||s.creation?`<small>${s.animated?'▷ ':''}${label}</small>`:''}${fav}</button>`
 }
 function results(){
  const query=clean(q.trim()),words=query.split(/\s+/)
  const photos=cinema.map(({name,photo},i)=>({ref:'bucket:'+i,topic:'cinema',search:clean('palomitero '+name),name,photo:pic(photo)}))
  const saved=topic==='f'?draft.favs:topic==='r'?draft.recent:null
- const data=query?[...photos,...catalogue].filter(s=>words.every(w=>s.search.includes(w)))
+ const projects=(draft.projects||[]).map((obj,i)=>({name:obj.name,ref:'reuse:'+i,topic:obj.parts.some(x=>x.photo)?'pics':'mine',search:clean(obj.name),creation:obj}))
+ const matchesList=query?[...photos,...projects,...catalogue].filter(s=>words.every(w=>s.search.includes(w)))
    .sort((a,b)=>Number(clean(b.name).startsWith(query))-Number(clean(a.name).startsWith(query))):
-   topic==='cinema'?photos:topic==='f'||topic==='r'?(saved||[]).map(k=>byRef.get(k)).filter(Boolean):catalogue.filter(s=>s.topic===topic)
+   topic.startsWith('custom')?(draft.folders?.[+topic.slice(6)]?.refs||[]).map(k=>byRef.get(k)).filter(Boolean):topic==='cinema'?photos:topic==='f'||topic==='r'?(saved||[]).map(k=>byRef.get(k)).filter(Boolean):
+   topic==='welcome'?featured:topic==='live'?animated:topic==='local'?catalogue.filter(s=>localTopics.includes(s.topic)).sort((a,b)=>localTopics.indexOf(a.topic)-localTopics.indexOf(b.topic)):
+   topic==='mine'?projects:topic==='pics'?projects.filter(s=>s.topic==='pics'):catalogue.filter(s=>s.topic===topic)
+ const data=swatch?matchesList.filter(s=>hasShade(s,swatch)):matchesList
  for(const b of document.querySelectorAll('.packs button'))b.setAttribute('aria-pressed',String(!query&&b.dataset.art==='topic:'+topic))
+ listed=data
  const take=36,total=data.length,last=Math.max(0,Math.ceil(total/take)-1)
  galleryPage=Math.min(last,Math.max(0,galleryPage))
  const start=galleryPage*take
- $('#groupName').textContent=(query?'Resultados · ':'')+(last?`${start+1}–${Math.min(start+take,total)} de `:'')+new Intl.NumberFormat('es-ES',{useGrouping:'always'}).format(total)
+ $('#groupName').textContent=(query?'Resultados · ':'')+(last?`${start+1}–${Math.min(start+take,total)} de `:'')+new Intl.NumberFormat('es-ES',{useGrouping:'always'}).format(total)+(topic==='welcome'&&!query?' favoritas del taller':'')
  $('#pager').innerHTML=last?`<button data-art="catalogue:-1" aria-label="Anteriores" ${!galleryPage?'disabled':''}>‹</button><span>${galleryPage+1} / ${last+1}</span><button data-art="catalogue:1" aria-label="Siguientes" ${galleryPage===last?'disabled':''}>›</button>`:''
- const tiles=$('.tiles')
- tiles.innerHTML=data.slice(start,start+take).map(s=>{
-  const label=e(s.name)
-  const fav=(draft.favs||[]).includes(s.ref)?'<i aria-hidden="true">♥</i>':''
-  return s.emoji?`<button data-art="sticker:${s.ref}" title="${label}" aria-label="${label}">${s.emoji}${fav}</button>`:
-   `<button class="illustration" data-art="${e(s.ref)}" title="${label}" aria-label="${label}"><img src="${s.art?s.art.src:s.photo}" alt="${label}">${s.photo?label:''}${fav}</button>`
- }).join('')||'<p>'+(query?'Prueba otro nombre o busca una palabra más corta.':topic==='cinema'?'Sube tu foto aquí o abre Decorar mi agenda desde Sarriguren Center para usar las fotos de Cine.':topic==='f'?'Elige una pegatina en la hoja y pulsa Ajustar → Favorita.': 'Cuando uses una pegatina la verás aquí.')+'</p>'
+ const tiles=$('.tiles'),page=data.slice(start,start+take)
+ $('.tileInfo').innerHTML=topic==='cinema'?btn('bucketPhoto','＋ Foto de palomitero'):topic==='pics'?btn('photo','＋ Crear con una foto'):topic==='mine'?btn('manage','Organizar creaciones'):page.some(s=>s.postal)?btn('credits','Autoría y licencias · Wikimedia Commons'):''
+ tiles.dataset.size=compact
+ tiles.innerHTML=page.map(renderCard).join('')||'<p>'+(query?'Prueba otro nombre o busca una palabra más corta.':topic==='cinema'?'Sube tu foto aquí o abre Decorar mi agenda desde Sarriguren Center para usar las fotos de Cine.':topic==='f'?'Elige una pegatina en la hoja y pulsa Ajustar → Favorita.':topic==='mine'||topic==='pics'?'Selecciona una pegatina o una foto en la hoja y pulsa Ajustar → Guardar creación.':'Cuando uses una pegatina la verás aquí.')+'</p>'
+ fiesta.sweep()
+ ;[...tiles.children].forEach((el,i)=>{
+  const s=page[i]
+  if(s?.animated)fiesta.bind(el,{magic:true},true)
+  if(s?.creation){
+   const part=s.creation.parts[0]
+   el.querySelector('.miniCreation').append(piece({...part,x:50,y:50,w:85,h:60},-4))
+  }
+ })
  tiles.scrollTop=0;modal.scrollTop=0
+}
+function credits(){
+ panel('Postales de Pamplona',btn('gallery','Volver al taller')+'<p>Fotografías de Wikimedia Commons. Las miniaturas se guardan sin modificar. El marco y el acabado se aplican al mostrarlas. Cada foto conserva la licencia indicada.</p>'+Object.values(postales).map(([name,file,author,license,url,link])=>`<p><b>${e(name)}</b> · <a target="_blank" rel="noopener noreferrer" href="${e(link)}">${e(file)}</a><br>${e(author)} · ${url?`<a target="_blank" rel="noopener noreferrer" href="${e(url)}">${e(license)}</a>`:e(license)}</p>`).join(''))
+}
+
+function copyParts(parts){
+ return structuredClone(parts.map(({bundle,from,to,cover,sheet,when,...part})=>({...part,lock:false})))
+}
+function insertParts(parts,nudge=0){
+ if(!parts?.length)return
+ snapshot()
+ const bundle=parts.length>1?crypto.randomUUID():undefined
+ for(const part of copyParts(parts)){
+  selected=draft.items.push({...part,x:num(part.x+nudge,3,97),y:num(part.y+nudge,3,97),bundle,from:day,to:day,cover:closed?yr():null,sheet:closed?0:sheet(day)})-1
+ }
+ pen='';repaint()
+}
+function groupPanel(){
+ const rows=pile().reverse().filter(Boolean)
+ panel('Combinar pegatinas',`<p>Marca las que quieras mover juntas. También puedes alinear las seleccionadas.</p>
+ <div class="groupItems">${rows.map(o=>`<label class="groupChoice"><input type="checkbox" value="${items().indexOf(o)}" ${members(item()).includes(o)?'checked':''} ${o.lock?'disabled':''}><span></span>${e(layerName(o))}${o.lock?' · Bloqueada':''}</label>`).join('')}</div>
+ <div class="looks">${btn('combine','Agrupar')+btn('split','Desagrupar')+btn('arrange:x','Centrar en columna')+btn('arrange:y','Centrar en fila')+btn('spread:x','Repartir en horizontal')+btn('spread:y','Repartir en vertical')}</div>`)
+ for(const l of modal.querySelectorAll('.groupChoice')){
+  l.querySelector('span').append(piece({...items()[l.firstChild.value],x:50,y:50,w:84,h:84},-4))
+ }
+}
+function arrange(op,v){
+ const rows=[...modal.querySelectorAll('.groupItems input:checked:not(:disabled)')].map(t=>items()[t.value])
+ if(rows.length<(op==='split'?1:2))throw Error('Selecciona los elementos que quieres modificar.')
+ snapshot()
+ if(op==='combine'||op==='split'){
+  const id=op==='combine'?crypto.randomUUID():null
+  for(const part of rows)part.bundle=id
+ }else{
+  rows.sort((a,b)=>a[v]-b[v])
+  const lo=rows[0][v],hi=rows.at(-1)[v]
+  rows.forEach((part,i)=>part[v]=op==='spread'?lo+i*(hi-lo)/(rows.length-1):(lo+hi)/2)
+ }
+ selected=items().indexOf(rows[0]);repaint()
+}
+function reshape(others,initial,obj,r){
+ const v=(obj.r-initial.r)*Math.PI/180,k=obj.w/initial.w
+ for(const {part,base,element} of others){
+  const dx=(base.x-initial.x)*r.width,dy=(base.y-initial.y)*r.height
+  part.x=num(obj.x+k*(dx*Math.cos(v)-dy*Math.sin(v))/r.width,0,100)
+  part.y=num(obj.y+k*(dx*Math.sin(v)+dy*Math.cos(v))/r.height,0,100)
+  part.w=num(base.w*k,3,120);part.r=base.r+obj.r-initial.r
+  if(part.path)part.h=base.h*k
+  if(element)position(element,part)
+ }
+}
+function partners(obj){
+ return members(obj).filter(x=>x!==obj&&!x.lock).map(part=>({part,base:{...part},element:$('.editing .artwork .decal[data-i="'+items().indexOf(part)+'"]')}))
+}
+const templates=[
+ ['Cine con papi','#fff1ce',2,'pop8','magic:lights0','magic:plane3'],
+ ['Noche de estrellas','#e8e7ff',5,'orbit7','magic:rocket4','magic:disco5'],
+ ['San Fermín','#fff8ee',0,'fiesta.panuelo','magic:fiesta.giant','magic:fiesta.cohete'],
+ ['Aúpa Osasuna','#fff0e7',4,'rojillo.campo','magic:rojillo.bufanda','magic:rojillo.ball'],
+ ['Día de cumple','#ffecf6',5,'candle0','magic:gift3','magic:balloon2'],
+ ['Verano en Oropesa','#dff7f9',0,'plane1','stamp:iberia.oropesa-del-mar','magic:balloon3'],
+ ['Italia','#fbf3de',1,'plane5','stamp:world.roma','stamp:world.venecia'],
+ ['Parque Warner','#fff3c9',8,'wheel0','stamp:parks.parque-warner','magic:pop8'],
+ ['Rosa pastel','#ffedf5',5,'heart6','magic:flower6','magic:butterfly6'],
+ ['Primavera japonesa','#fff5f5',1,'iruna.yama','magic:flower0','magic:butterfly2'],
+ ['Navidad','#edf8ed',4,'fairy8','magic:gift8','magic:lights5'],
+ ['Halloween','#ffe3cc',3,'fun4','magic:fun7','magic:disco4'],
+ ['Rock y música','#f0e2ff',8,'music7','magic:disco0','magic:lights7'],
+ ['Vuelta al cole','#f9f6ec',2,'rain3','stamp:school.dominicas','stamp:school.apuntes'],
+ ['Exámenes','#f9fbde',4,'flower5','stamp:school.examen','stamp:school.sobresaliente'],
+ ['Vintage','#f0dfc0',1,'iruna.quiosco','postal:1','postal:51'],
+ ['Tarde de cómic','#ffeccf',5,'fun1','magic:lights4','magic:rocket3'],
+ ['Mis recuerdos','#fdf7e6',0,'heart0','postal:55','postal:58']
+]
+function templateMenu(){
+ panel('Páginas decoradas',`<div class="templateGrid">${templates.map(([name,paper,,id],i)=>`<button data-art="tpl:${i}">${fiesta.svg(fiesta.byId.get(id))}${e(name)}</button>`).join('')}</div>`)
+ ;[...modal.querySelectorAll('.templateGrid button')].forEach((el,i)=>el.style.background=templates[i][1])
+}
+function templateDetails(i){
+ const [name,,,id]=templates[i]
+ panel(name,`<div class="templateCover">${fiesta.svg(fiesta.byId.get(id))}</div>`+(closed?'La decoración se añadirá a la portada.':`<label>Aplicar a<select id="templatePeriod"><option>Esta hoja</option><option>Este mes</option><option>Todo el año</option><option>Entre fechas</option></select></label><div id="tplDates" hidden><label>Desde<input id="tplFrom" type="date" value="${day}"></label><label>Hasta<input id="tplTo" type="date" value="${day}"></label></div>`)+`<p>Se añaden tres adornos y se conserva lo que ya hay en la página.</p>${btn('useTemplate:'+i,'Aplicar plantilla')}`)
+ if(!closed)$('#templatePeriod').onchange=()=>{$('#tplDates').hidden=$('#templatePeriod').selectedIndex!==3}
+}
+function applyTemplate(i){
+ const [name,paper,rule,firstArt,...objects]=templates[i]
+ const [from,to]=closed?[day,day]:[[day,day],[first(day),shift(next(day),-1)],[yr()+'-01-01',yr()+'-12-31'],[$('#tplFrom').value,$('#tplTo').value]][$('#templatePeriod').selectedIndex]
+ if(!from||!to||from>to)throw Error('Revisa el periodo.')
+ snapshot()
+ if(!closed)(draft.themes??=[]).push({from,to,paper,rule,sheet:sheet(day)})
+ const position=[[83,79,25],[16,85,19],[85,14,16]]
+ ;['magic:'+firstArt,...objects].forEach((key,j)=>{
+  const s=byRef.get(key)
+  if(!s)return
+  const [x,y,w]=position[j]
+  draft.items.push({kind:s.postal?'postcard':'illustrated',magicId:s.magicId,magic:s.animated,postal:s.postal,stamp:s.art?.id,text:s.name,w,x,y,r:0,finish:name==='Vintage'?1:0,behind:true,alpha:closed?100:75,cover:closed?yr():null,sheet:closed?0:sheet(day),from,to})
+ })
+ selected=-1;repaint()
+}
+function activePage(){return closed?$('.cover .front'):[...document.querySelectorAll('.cover .leaf')].find(el=>el.dataset.date===day)}
+function showPage(lens){
+ panel(lens?'Lupa de precisión':'Mi página',`<div class="soloPage"></div>${lens?'<label>Ampliación<input id="lensSize" type="range" min="1" max="4" value="2" step=".1"></label>':''}`)
+ modal.classList.add('present')
+ const page=activePage(),view=$('.soloPage'),copy=page.cloneNode(true)
+ copy.querySelectorAll('.bookbar,.artTools,.pageTurn,.chosen b').forEach(n=>n.remove())
+ copy.querySelectorAll('.chosen').forEach(n=>n.classList.remove('chosen'))
+ copy.inert=true
+ copy.style.width=page.clientWidth+'px';copy.style.height=page.clientHeight+'px'
+ const style=getComputedStyle(page)
+ copy.style.background=style.background;copy.style.color=style.color;copy.style.padding=style.padding;copy.style.font=style.font
+ view.append(copy)
+ const resize=()=>{copy.style.zoom=lens?$('#lensSize').value:Math.min(view.clientWidth/page.clientWidth,view.clientHeight/page.clientHeight)}
+ resize()
+ if(lens)$('#lensSize').oninput=resize
+ for(const el of copy.querySelectorAll('.decal[data-i]')){const obj=items()[el.dataset.i];if(obj)fiesta.bind(el,obj)}
+}
+
+let lastHit={}
+function trashHot(ev){
+ const tile=$('.quickTools [data-art=removeItem]')
+ if(!tile||tile.disabled||!drag?.base||drag.resize)return false
+ const rect=tile.getBoundingClientRect()
+ const hot=ev.clientX>=rect.left&&ev.clientX<=rect.right&&ev.clientY>=rect.top&&ev.clientY<=rect.bottom
+ tile.classList.toggle('dragTrash',hot)
+ return hot
+}
+function endGesture(ev){
+ const gone=ev.type==='pointerup'&&trashHot(ev),{base,others,resize,p,r,when}=drag
+ if(!base)return false
+ if(gone){
+  const was=undo.pop();if(was)draft=was
+  drag=null;points.clear();erase();return true
+ }
+ if(!resize&&ev.type==='pointerup'&&Math.hypot((ev.clientX-r.left)-p[0]*r.width/100,(ev.clientY-r.top)-p[1]*r.height/100)<7){
+  const now=performance.now(),open=now-when>560||lastHit.index===selected&&now-lastHit.time<330
+  lastHit={index:selected,time:now}
+  if(open){drag=null;points.clear();render();props();return true}
+ }
+ return false
+}
+function recommendations(o){
+ const ref=cardRef(o),s=byRef.get(ref)
+ if(!s||s.emoji)return ''
+ const siblings=catalogue.filter(t=>t.topic===s.topic&&t.ref!==ref)
+ const from=Math.max(0,catalogue.filter(t=>t.topic===s.topic).indexOf(s)-2)
+ const five=siblings.slice(from,from+5)
+ if(!five.length)return ''
+ return '<details><summary>Pegatinas parecidas</summary><div class="thumbPicks">'+five.map(renderCard).join('')+'</div></details>'
+}
+function folderEditor(o){
+ const ref=cardRef(o)
+ panel('Mis carpetas',`<p>${e(layerName(o))}</p><label>Nueva carpeta<input id="folderName" maxlength="32" placeholder="Mis favoritas de cine"></label>${btn('newFolder','Crear y añadir')}`+(draft.folders||[]).map((f,i)=>`<div class="looks">${btn('addFolder:'+i,(f.refs.includes(ref)?'✓ ':'＋ ')+e(f.name))}${btn('removeFolder:'+i,'Quitar carpeta')}</div>`).join(''))
+}
+const shadeCache=new Map()
+function hasShade(s,filter){
+ if(!filter)return true
+ if(!shadeCache.has(s.ref)){
+  const content=s.art?decodeURIComponent(s.art.src):s.magicId?fiesta.svg(fiesta.byId.get(s.magicId)):''
+  const tags=new Set()
+  for(const [,hex] of content.matchAll(/#([a-f0-9]{6})/gi)){
+   const [r,g,b]=hex.match(/../g).map(x=>parseInt(x,16))
+   const m=Math.max(r,g,b),delta=m-Math.min(r,g,b)
+   if(delta<32||m<110)continue
+   const h=((m===r?(g-b)/delta:m===g?2+(b-r)/delta:4+(r-g)/delta)*60+360)%360
+   tags.add(h<16||h>=345?'rojo':h<62?'oro':h<170?'verde':h<252?'azul':h<300?'violeta':'rosa')
+  }
+  shadeCache.set(s.ref,tags)
+ }
+ return shadeCache.get(s.ref).has(filter)
 }
 function props(){
  const o=item()
@@ -341,11 +649,13 @@ function props(){
  ${['memo','bubble','tape'].includes(o.kind)?field('text','Texto',o.text,'text','maxlength="400"')+select('font','Letra',fonts,o.font)+field('color','Tinta',o.color,'color'):''}
  ${o.kind==='bubble'?select('shape','Bocadillo',['Diálogo','Pensamiento','Grito','Susurro'],o.shape)+field('fill','Fondo',o.fill,'color'):''}
  ${range('w','Tamaño',o.w,3,120)+range('r','Giro',o.r,-180,180)}
+ ${select('finish','Acabado',finishes,o.finish||0)}
  ${o.path?field('color','Color',o.color,'color'):''}
  </section><div class="looks">${cardRef(o)!=null?btn('fav',(draft.favs||[]).includes(cardRef(o))?'♥ Quitar de favoritas':'♡ Favorita'):''}
- ${o.stamp?btn('caption',o.hideName?'Mostrar nombre':'Solo dibujo'):''}
+ ${o.stamp||o.postal?btn('caption',o.hideName?'Mostrar nombre':'Solo dibujo'):''}
+ ${btn('motion','Movimiento')+btn('keep','Guardar creación')+btn('duplicateTo','Copiar')+btn('group','Agrupar')}
  ${btn('lock',o.lock?'Desbloquear':'Bloquear')+btn('mirror','Reflejar')+btn('clone','Duplicar')+btn('delete','Eliminar')}
- ${['owner','child'].includes(role())?btn('letter','✉ Compartir en un sobre'):''}</div>`)
+ ${['owner','child'].includes(role())?btn('letter','✉ Compartir en un sobre'):''}${cardRef(o)!=null?btn('folder','Mis carpetas'):''}</div>${recommendations(o)}`)
 }
 function photo(water,bucket=false){
  const f=document.createElement('input');f.type='file';f.accept='image/*'
@@ -361,12 +671,34 @@ function photo(water,bucket=false){
     const obj={photo:src,name:'Mi palomitero'}
     add({...obj,kind:'bucket',w:33})
     draft.cinema=[obj,...(draft.cinema||[])]
-   }else add({photo:src,kind:'polaroid',w:40})
+   }else keepsake.cutout(src,panel,btn,add)
   }catch{alert('No se pudo leer esa foto. Prueba con un JPEG o PNG.')}
  }
  f.click()
 }
 const contacts=()=>['owner','child'].includes(role())
+
+function exportPanel(){
+ panel('Guardar una copia',`<p>Recuerdo de la hoja actual con el papel y tus adornos. Algunos acabados pueden simplificarse.</p><label><input id="includeNotes" type="checkbox">Incluir el texto visible de la agenda</label><p>Tus propias fotos, notas y bocadillos se incluyen siempre.</p><div class="looks">${btn('png','Preparar imagen PNG')+(window.MediaRecorder&&HTMLCanvasElement.prototype.captureStream?btn('movie','Vídeo de 6 segundos'):'')}</div><div id="copyResult" role="status"></div>`)
+}
+async function exportPage(video){
+ const target=$('#copyResult'),buttons=modal.querySelectorAll('button')
+ target.textContent='Preparando el recuerdo…'
+ for(const b of buttons)b.disabled=true
+ try{
+  const result=await keepsake.capture(activePage(),items(),day,video,$('#includeNotes').checked,n=>target.textContent='Grabando · '+Math.min(100,n)+' %')
+  target.replaceChildren(result)
+ }finally{for(const b of buttons)b.disabled=false}
+}
+function openLetter(v){
+ const l=state.letters[v]
+ const voice=/^data:audio\/(mp4|ogg|webm|mpeg)(;codecs=[a-z0-9.]+)?;base64,[A-Za-z0-9+/=]+$/i.test(l.letter.audio)
+ panel('💌 '+l.date,`<div class="openedGift">${fiesta.svg(fiesta.byId.get('confetti1'))}<p>${e(l.letter.text)}</p></div>${voice?'<audio id="audioLetter" controls></audio>':''}${l.letter.part?`<div class="letterArt"></div>${btn('paste:'+v,'Añadir a mi hoja de '+day)}`:''}${btn('remove:'+v,'Eliminar sobre')}`)
+ fiesta.bind($('.openedGift'),{magic:true,loops:2})
+ if(voice)$('#audioLetter').src=l.letter.audio
+ const parts=l.letter.parts||[l.letter.part]
+ if(l.letter.part)for(const part of parts)$('.letterArt').append(piece({...part,...(parts.length===1?{x:50,y:50,w:45,h:60}:{}),chime:0},-5))
+}
 function mail(){
  if(!contacts()||previewing())return ''
  return `<article><h2>✉ Sobres sorpresa</h2>${btn('mail','Escribir a '+(user()?'Nerea':'papá'))}${(state.letters||[]).map((o,i)=>o.letter?btn('read:'+i,'💌 Abrir · '+e(o.date)):`<p>🔒 Se abre el ${e(o.date)}</p>`).join('')}</article>`
@@ -374,10 +706,14 @@ function mail(){
 function compose(attachment){
  panel('Para '+(user()?'Nerea':'papá'),`<label>Dirección privada de destino<input id="dest" placeholder="Código de Ajustes → Mi álbum" value="${e(get('recipient'))}"></label>
  <label>Abrir a partir del<input type="date" id="opens" value="${day<today()?today():day}" min="${today()}"></label>
- <textarea id="message" maxlength="800" placeholder="Escribe algo bonito…"></textarea>${attachment?'<p>Adjunto · Solo el elemento seleccionado</p>':''}${btn(attachment?'send:yes':'send','Enviar sobre')}`)
+ <textarea id="message" maxlength="800" placeholder="Escribe algo bonito…"></textarea>${attachment?'<p>Adjunto · Pegatina o grupo seleccionado</p>':''}${btn(attachment?'send:yes':'send','Enviar sobre')}`)
+ if(window.MediaRecorder&&navigator.mediaDevices?.getUserMedia){
+  modal.querySelector('[data-art^=send]').insertAdjacentHTML('beforebegin','<div class="looks"><button type="button" id="recordVoice">Grabar mensaje · 6 s</button><audio controls id="voiceNote" hidden></audio></div>')
+  keepsake.recordVoice($('#recordVoice'))
+ }
 }
 function settingsCard(){
- return `<article><h2>Mi álbum · ${yr()}</h2><p>El papel y la tapa se pueden cambiar cada año. Solo tú ves tus notas y dibujos.</p>${btn('page','✎ Diseñar hojas')+btn('cover','Diseñar tapa')+btn('bookmarks','★ Marcapáginas')+btn('album','Recuerdos y PDF')+btn('keys','Mi álbum y códigos')}</article>`
+ return `<article><h2>Mi álbum · ${yr()}</h2><p>El papel y la tapa se pueden cambiar cada año. Solo tú ves tus notas y dibujos.</p>${btn('page','✎ Diseñar hojas')+btn('cover','Diseñar tapa')+btn('bookmarks','★ Marcapáginas')+btn('album','Recuerdos y PDF')+btn('keys','Mi álbum y códigos')+btn('prefs','Movimiento y sonidos')}</article>`
 }
 function keysPanel(){
  panel('Mi álbum',`${contacts()?`<p>Tu dirección para recibir sobres de ${user()?'Nerea':'papá'}. Comparte solo esta dirección.</p><input readonly value="${e(state.address)}">${btn('copy','Copiar dirección')}`:''}
@@ -504,21 +840,83 @@ async function action(a){
  if(op==='mail'||op==='letter')return compose(op==='letter')
  if(op==='send'){
   const to=$('#dest').value.trim(),date=$('#opens').value,text=$('#message').value.trim()
-  if(!/^[a-f0-9-]{36}$/.test(to)||!date||(!text&&!v))throw Error('Revisa la dirección, la fecha y el mensaje')
+  const audio=$('#voiceNote')?.getAttribute('src')||''
+  if(!/^[a-f0-9-]{36}$/.test(to)||!date||(!text&&!v&&!audio))throw Error('Revisa la dirección, la fecha y el mensaje')
   if(!state.address)await commit(db)
   const part=v?{...o,from:undefined,to:undefined,cover:undefined,when:undefined}:null
-  receive(await remote('send',{to,date,letter:{text,part}}));save('recipient',to);repaint();return flash('Sobre enviado')
+  const letter={text,part,audio}
+  if(v&&members(o).length>1)letter.parts=copyParts(members(o))
+  if(new Blob([JSON.stringify(letter)]).size>185000)throw Error('El sobre es demasiado grande. Prueba con una grabación más corta o una foto más pequeña.')
+  receive(await remote('send',{to,date,letter}));save('recipient',to);repaint();return flash('Sobre enviado')
  }
  if(op==='read'){
-  const l=state.letters[v]
-  panel('💌 '+l.date,`<p>${e(l.letter.text)}</p>${l.letter.part?`<div class="letterArt"></div>${btn('paste:'+v,'Añadir a mi hoja de '+day)}`:''}${btn('remove:'+v,'Eliminar sobre')}`)
-  if(l.letter.part)$('.letterArt').append(piece({...l.letter.part,x:50,y:50,w:45,h:60},-4))
+  panel('¡Tienes una sorpresa!',btn('unwrap:'+v,fiesta.svg(fiesta.byId.get('gift0'))+'Toca el regalo para abrirlo'))
+  fiesta.bind(modal.querySelector('[data-art^=unwrap]'),{magic:true})
   return
  }
- if(op==='paste'){tab='book';closed=false;initialize();add({...state.letters[v].letter.part,cover:null,from:day,to:day,when:'all',lock:false});return}
+ if(op==='unwrap')return openLetter(v)
+ if(op==='paste'){tab='book';closed=false;initialize();const l=state.letters[v].letter;return insertParts(l.parts||[l.part])}
  if(op==='remove'){if(confirm('¿Eliminar este sobre?')){receive(await remote('remove',{id:state.letters[v].id}));repaint()}return}
+
+ if(op==='prefs')return preferences()
+ if(op==='credits')return credits()
  if(!editing)return
+
+ if(op==='export')return exportPanel()
+ if(op==='png'||op==='movie')return exportPage(op==='movie')
+ if(op==='folder')return folderEditor(o)
+ if(op==='newFolder'){
+  const name=$('#folderName').value.trim()
+  if(!name)throw Error('Escribe un nombre.')
+  snapshot();(draft.folders??=[]).push({name,refs:[cardRef(o)]});return folderEditor(o)
+ }
+ if(op==='addFolder'){
+  const f=draft.folders[v],ref=cardRef(o)
+  snapshot();f.refs=f.refs.includes(ref)?f.refs.filter(r=>r!==ref):f.refs.concat(ref);return folderEditor(o)
+ }
+ if(op==='removeFolder'){snapshot();draft.folders.splice(+v,1);return folderEditor(o)}
+ if(op==='group')return groupPanel()
+ if(['arrange','combine','spread','split'].includes(op))return arrange(op,v)
+ if(op==='keep'&&o)return panel('Guardar creación',`<label>Nombre<input maxlength="60" id="projectName" value="${e(layerName(o))}"></label><p>Se guardará en Mis creaciones, con el grupo completo si lo hay.</p>${btn('keepNow','Guardar creación')}`)
+ if(op==='keepNow'&&o){
+  const name=$('#projectName').value.trim()
+  if(!name)throw Error('Escribe un nombre.')
+  snapshot();(draft.projects??=[]).unshift({name,parts:copyParts(members(o))});repaint();return flash('Añadida a Mis creaciones')
+ }
+ if(op==='manage')return panel('Mis creaciones',(draft.projects||[]).map((obj,i)=>`<div class="looks">${btn('reuse:'+i,e(obj.name))+btn('forget:'+i,'Quitar de la colección')}</div>`).join('')||'Aún no has guardado ninguna composición.')
+ if(op==='forget'){snapshot();draft.projects.splice(+v,1);return action('manage')}
+ if(op==='reuse')return insertParts(draft.projects[v].parts)
+ if(op==='duplicateTo'){clipboard=copyParts(members(o));repaint();return flash('Ve a otra hoja y pulsa Más → Pegar.')}
+ if(op==='pasteCopy')return insertParts(clipboard,3)
+ if(op==='clone')return insertParts(members(o),6)
+ if(op==='templates')return templateMenu()
+ if(op==='tpl')return templateDetails(v)
+ if(op==='useTemplate')return applyTemplate(v)
+ if(op==='magnify'||op==='present')return showPage(op==='magnify')
+ if(op==='deselect'){selected=-1;return repaint()}
+ if(op==='removeItem'||op==='delete')return erase()
+ if(op==='rotate'&&o&&!o.lock){snapshot();const others=partners(o),initial={...o};o.r=(+o.r||0)+15;reshape(others,initial,o,activePage().getBoundingClientRect());o.r=(o.r+180)%360-180;return repaint()}
+ if(op==='moreTools')return moreTools()
+ if(op==='motion'&&o){snapshot();return motionPanel()}
+ if(op==='trace'&&o)return trace()
+ if(op==='stopTrace'){routeMode=false;return repaint()}
+ if(op==='untrace'&&o){delete o.route;return motionPanel()}
+ if(op==='redo'||op==='undo'){
+  const [src,dest]=op==='undo'?[undo,redo]:[redo,undo]
+  if(src.length){dest.push(draft);draft=src.pop()}
+  routeMode=false;selected=-1;pen='';return repaint()
+ }
+ if(op==='magic'&&fiesta.byId.has(v))return pick({kind:'illustrated',magic:true,magicId:v,text:fiesta.byId.get(v).name,w:33,r:0})
+ if(op==='dance'&&atelier.byId.has(v))return pick({kind:'illustrated',magic:true,stamp:v,text:atelier.byId.get(v).text,w:33,r:0})
+ if(op==='postal'&&Object.hasOwn(postales,v))return pick({kind:'postcard',postal:v,w:39,text:postales[v][0]})
+ if(op==='multi'){multi=!multi;modal.querySelector('[data-art=multi]').setAttribute('aria-pressed',String(multi));modal.querySelector('[data-art=multi]').textContent=multi?'Varias ✓':'Varias';return}
+ if(op==='random'&&listed.length){
+  const k=listed[Math.floor(Math.random()*listed.length)].ref
+  return action(typeof k==='number'?'sticker:'+k:k)
+ }
+ if(op==='dense'){compact=(compact+1)%3;$('.tiles').dataset.size=compact;return}
  if(op==='save'||op==='cancel'){
+  routeMode=false;multi=false
   if(op==='save'){
    if(items().some(t=>!t.cover&&(!t.from||!t.to||t.from>t.to)))throw Error('Revisa las fechas del adorno en Capas')
    saving=true;document.body.inert=true
@@ -528,7 +926,7 @@ async function action(a){
   editRight=false;editing=false;draft=null;undo=[];selected=-1;pen='';repaint();if(op==='save')flash('Álbum guardado ✓');return
  }
  if(op==='gallery'||op==='topic'){
-  if(v){topic=v;q='';galleryPage=0}
+  if(v){topic=v;q='';galleryPage=0;if(!['welcome','live',...fiesta.groups.map(g=>g[0]),...atelier.packs.map(p=>p.id)].includes(v)&&!v.startsWith('live-'))swatch=''}
   cinema=draft.cinema||[]
   if(topic==='cinema'&&window.cinemaAlbum&&user()){
    try{const local=await window.cinemaAlbum.photos();cinema=[...local,...cinema.filter(t=>!local.some(p=>p.photo===t.photo))]}catch{flash('No se pudo consultar la colección')}
@@ -563,7 +961,7 @@ async function action(a){
  if(op==='pen')return panel('Dibujo libre',`<input type="color" id="paint" value="${paint}"><input type="range" min="1" max="14" id="size" value="${size}">${btn('draw:ink','Bolígrafo')+btn('draw:marker','Subrayador')+btn('draw:erase','Borrar trazos')}`)
  if(op==='draw'){paint=$('#paint').value;size=+$('#size').value;pen=v;selected=-1;return repaint()}
  if(op==='stop'){pen='';return repaint()}
- if(op==='undo'){if(undo.length)draft=undo.pop();selected=-1;return repaint()}
+
  if(op==='layers')return layerMenu()
  if(op==='layer'){selected=+v;pen='';return repaint()}
  if(op==='order')return reorder(v)
@@ -587,9 +985,9 @@ async function action(a){
   return props()
  }
  if(op==='caption'){o.hideName=!o.hideName;return repaint()}
- if(op==='clone'){const copy={...o,lock:false};delete copy.x;delete copy.y;return add(copy)}
+
  if(op==='mirror'||op==='lock')o[op]=!o[op]
- if(op==='delete'){draft.items.splice(selected,1);selected=-1}
+
  repaint()
 }
 
@@ -597,7 +995,7 @@ let drag,points=new Map(),busy=false
 const pt=(ev,r)=>[num((ev.clientX-r.left)*100/r.width,0,100),num((ev.clientY-r.top)*100/r.height,0,100)]
 function polar(a,b,r){const dx=(a[0]-b[0])*r.width,dy=(a[1]-b[1])*r.height;return [Math.hypot(dx,dy)||1,Math.atan2(dy,dx)*180/Math.PI]}
 document.addEventListener('pointerdown',ev=>{
- if(!editing||saving)return
+ if(!editing||saving||routeMode)return
  const layer=ev.target.closest('.artwork')
  if(!layer)return
  const r=layer.getBoundingClientRect(),p=pt(ev,r),el=ev.target.closest('.decal'),i=Number(el?.dataset.i)
@@ -605,7 +1003,7 @@ document.addEventListener('pointerdown',ev=>{
  ev.preventDefault();layer.setPointerCapture(ev.pointerId)
  points.set(ev.pointerId,p)
  if(drag){
-  if(points.size===2&&!pen&&!item().lock){drag.base={...item()};drag.polar=polar(...points.values(),r)}
+  if(points.size===2&&!pen&&!item().lock){drag.base={...item()};drag.others=partners(item());drag.polar=polar(...points.values(),r)}
   return
  }
  if(pen==='erase'){
@@ -617,7 +1015,7 @@ document.addEventListener('pointerdown',ev=>{
   layer.append(line);drag={r,el:line,line:[p]};return
  }
  selected=i;layer.querySelector('.chosen')?.classList.remove('chosen');el.classList.add('chosen')
- snapshot();drag={el,r,p,base:{...item()},resize:ev.target.tagName==='B'}
+ snapshot();drag={el,r,p,base:{...item()},others:partners(item()),when:performance.now(),resize:ev.target.tagName==='B'}
 })
 document.addEventListener('pointermove',ev=>{
  if(!drag||!points.has(ev.pointerId))return
@@ -629,10 +1027,12 @@ document.addEventListener('pointermove',ev=>{
   o.w=num(b.w*end[0]/start[0],3,120);if(o.path)o.h=b.h*o.w/b.w
   o.r=b.r+end[1]-start[1]
  }else{o.x=num(b.x+a[0]-p[0],0,100);o.y=num(b.y+a[1]-p[1],0,100)}
+ trashHot(ev);reshape(drag.others,b,o,r)
  position(el,o)
 })
 function finish(ev){
  if(!points.has(ev.pointerId)||!drag)return
+ if(endGesture(ev))return
  const {line}=drag;drag=null;points.clear()
  if(line){
   if(line.length<2)return render()
@@ -648,17 +1048,21 @@ document.addEventListener('click',async ev=>{
  const b=ev.target.closest('[data-art]')
  if(!b||busy)return
  busy=true
+ if(b.closest('.tiles'))restTop=$('.tiles').scrollTop
  try{await action(b.dataset.art)}catch(err){if(modal.open)alert(err.message);else flash(err.message)}finally{busy=false}
 })
 document.addEventListener('input',ev=>{
  const t=ev.target,k=t.dataset.field
+ if(t.id==='colourFilter'){swatch=t.value;galleryPage=0;return results()}
+ if(t.id==='finishGallery'){galleryStyle=+t.value;return results()}
+ if(t.dataset.pref){fiesta.configure({[t.dataset.pref]:t.checked});render();return}
  if(t.id==='transparency'&&editing)return changeAlpha(t.value)
  if(t.id==='findArt'){q=t.value;galleryPage=0;results()}
  if(!k||!editing)return
  const o=t.closest('[data-fields=style]')?draft.years[yr()]:item()
  if(o.path&&k==='w')o.h*=+t.value/o.w
  o[k]=t.type==='checkbox'?t.checked:t.type==='range'||(t.tagName==='SELECT'&&k!=='when')?+t.value:t.value
- render()
+ render();updateRanges();refreshDemo()
 })
 document.addEventListener('click',ev=>{
  if(editing&&ev.target.closest('[data-act]')){ev.stopImmediatePropagation();flash('Guarda o cancela para salir del editor.')}
