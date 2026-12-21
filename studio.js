@@ -17,7 +17,7 @@ function template(n=0){
  const [hide,paper,material,rule,mark]=presets[n]
  return {hide:n?hide:binding(),paper,material,rule,mark:n?mark:'',opacity:10,blur:0,zoom:48,mx:50,my:50,line:'#6296ad',gap:28,weight:1,title:'Mi agenda',subtitle:designs[n],foil:'#ffe3a3',ink:'#194270',font:0,trim:1,auto:false}
 }
-let db={},state={},available=false,editing=false,closed=false,selected=-1,pen='',undo=[],draft,topic='art0',q='',size=4,paint='#a93660',saving=false
+let db={},state={},available=false,editing=false,closed=false,selected=-1,pen='',undo=[],draft,topic='dogs',q='',size=4,paint='#a93660',saving=false
 const current=()=>editing?draft:db
 const style=(d=day)=>previewing()?{...template(),hide:'#864522'}:{...template(),...current().years?.[d.slice(0,4)]}
 const items=()=>current().items||[]
@@ -80,13 +80,81 @@ function matches(o,d,front){
  default:return true
  }
 }
+
+function layerName(o){
+ return o.text?.slice(0,42)||(o.path?'Dibujo':o.photo?'Fotografía':'Pegatina')
+}
+// Back to front. The divider represents the ink already printed on this page.
+function pile(){
+ const visible=items().filter(o=>matches(o,day,closed))
+ return [...visible.filter(o=>o.behind),null,...visible.filter(o=>!o.behind)]
+}
+function layerMenu(){
+ const order=pile().reverse()
+ panel('Capas',`<p class="stackCaption">De delante hacia atrás · Elige un elemento para moverlo</p><div class="stackList"></div>`)
+ const list=$('.stackList')
+ for(const o of order){
+  if(!o){list.insertAdjacentHTML('beforeend','<div class="inkDivider">'+icon('pen')+(closed?'Título de la tapa':'Texto de la agenda')+'</div>');continue}
+  const i=items().indexOf(o)
+  const row=document.createElement('button')
+  row.dataset.art='layer:'+i
+  row.setAttribute('aria-pressed',String(i===selected))
+  row.innerHTML='<span class="sample"></span><strong>'+e(layerName(o))+'</strong><small>'+(o.lock?'🔒 ':'')+(100-(o.alpha??100))+' % transparente</small>'
+  row.firstChild.append(piece({...o,x:50,y:50,w:88,h:88,alpha:100,r:0},-4))
+  list.append(row)
+ }
+ if(order.length===1)list.insertAdjacentHTML('beforeend','<p>Añade una pegatina, una foto o una nota para empezar.</p>')
+}
+function reorder(move){
+ const o=item(),order=pile(),at=order.indexOf(o)
+ if(at<0)return
+ const dest={top:order.length-1,bottom:0,forward:at+1,back:at-1}[move]
+ if(move==='ink'){
+  snapshot();o.behind=!o.behind
+ }else{
+  if(dest==null||dest<0||dest>=order.length||dest===at)return
+  snapshot()
+  const other=order[dest]
+  const behind=dest<order.indexOf(null)||(other===null&&dest<at)
+  // Reinsert next to the visible neighbour, skipping decorations for other dates.
+  draft.items.splice(selected,1)
+  o.behind=behind
+  if(other)selected=draft.items.indexOf(other)+(dest>at?1:0)
+  else if(behind)selected=draft.items.length
+  else selected=0
+  draft.items.splice(selected,0,o)
+ }
+ render()
+}
+function layerBar(){
+ const o=item()
+ if(!o||pen)return ''
+ const order=pile(),i=order.indexOf(o)
+ const steps=[['bottom','Al fondo','M4 20h16M6 9l6 6 6-6'],['back','Hacia atrás','M6 9l6 6 6-6'],['forward','Hacia delante','M6 15l6-6 6 6'],['top','Al frente','M4 4h16M6 15l6-6 6 6']]
+ const value=100-(o.alpha??100)
+ return `<div class="layerBar"><div class="moveLayer">${steps.map(([k,t,d],n)=>`<button data-art="order:${k}" aria-label="${t}" title="${t}" ${(n<2?i===0:i===order.length-1)?'disabled':''}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="${d}"/></svg><span>${t}</span><small>${['Fondo','Atrás','Delante','Frente'][n]}</small></button>`).join('')}</div>
+ <button class="inkSide" data-art="order:ink" aria-pressed="${!!o.behind}" title="Cambiar de lado respecto al texto" aria-label="Pasar ${o.behind?'delante':'detrás'} del texto">${o.behind?'Detrás':'Delante'} del texto</button>
+ <label>Transparencia <input type="range" min="0" max="100" step="1" value="${value}" id="transparency"><output for="transparency">${value} %</output></label></div>`
+}
+function changeAlpha(value){
+ const o=item()
+ if(!o)return
+ if(!alphaEditing){snapshot();alphaEditing=true}
+ o.alpha=100-num(value,0,100)
+ document.querySelectorAll('.artwork .decal[data-i="'+selected+'"]>span').forEach(el=>el.style.opacity=o.alpha/100)
+ $('.layerBar output').textContent=value+' %'
+}
+let alphaEditing=false
+document.addEventListener('change',ev=>{if(ev.target.id==='transparency')alphaEditing=false; if(ev.target.id==='collections')action('topic:'+ev.target.value).catch(err=>flash(err.message))})
+
 function piece(o,i){
  const el=document.createElement('div')
  el.className='decal '+(o.kind||'')+(editing&&i===selected?' chosen':'')
- el.dataset.i=i
+ el.dataset.i=i;el.classList.toggle('behind',!!o.behind)
  const inner=document.createElement('span')
- if(Number.isInteger(o.art)&&scrapbook.entries[o.art]){
-  const img=new Image();img.src=scrapbook.entries[o.art].src;img.alt=scrapbook.entries[o.art].text;img.draggable=false;inner.append(img)
+ const art=o.stamp?atelier.byId.get(o.stamp):Number.isInteger(o.art)?scrapbook.entries[o.art]:null
+ if(art){
+  const img=new Image();img.src=o.stamp&&o.hideName?art.picture(true):art.src;img.alt=art.text;img.draggable=false;inner.append(img)
  }else if(o.path){
   const svg=document.createElementNS('http://www.w3.org/2000/svg','svg')
   svg.setAttribute('viewBox','0 0 1000 1000');svg.setAttribute('preserveAspectRatio','none')
@@ -106,7 +174,8 @@ function piece(o,i){
  position(el,o);return el
 }
 function position(el,o){
- Object.assign(el.style,{left:o.x+'%',top:o.y+'%',width:o.w+'%',height:o.path?o.h+'%':'auto',transform:`translate(-50%,-50%) rotate(${+o.r||0}deg)`,opacity:(o.alpha??100)/100})
+ Object.assign(el.style,{left:o.x+'%',top:o.y+'%',width:o.w+'%',height:o.path?o.h+'%':'auto',transform:`translate(-50%,-50%) rotate(${+o.r||0}deg)`})
+ el.firstChild.style.opacity=(o.alpha??100)/100
  el.firstChild.style.transform=o.mirror?'scaleX(-1)':''
 }
 function decorate(root,d,front=false){
@@ -141,7 +210,7 @@ function bookView(){
  return `<section class="cover ${closed?'shut':'opened'}" data-hide="${+s.material}" data-trim="${+s.trim}">${closed?face():`<div class="gutter"></div><div class="spread">${pages(editRight&&landscape.matches?shift(day,-1):day)}</div>`}</section>${editing?toolbar():''}`
 }
 function toolbar(){
- return `<div class="artbar">${btn('gallery','🌟 Pegatinas')}${btn('photo','📷 Foto')}${btn('text','Aa Nota')}${btn('speech','Bocadillo')}${btn('pen','✎ Dibujo')}${btn('design',closed?'Tapa':'Papel')}${btn('layers','Capas')}${closed?'':sheetTools(day)}${btn('undo','↶')}${btn('cancel','Cancelar')}${btn('save','Guardar ✓')}</div>`
+ return `${layerBar()}<div class="artbar">${btn('gallery','🌟 Pegatinas')}${btn('photo','📷 Foto')}${btn('text','Aa Nota')}${btn('speech','Bocadillo')}${btn('pen','✎ Dibujo')}${btn('design',closed?'Tapa':'Papel')}${btn('layers','Capas')}${closed?'':sheetTools(day)}${btn('undo','↶')}${btn('cancel','Cancelar')}${btn('save','Guardar ✓')}</div>`
 }
 let welcoming=false,openingTimer
 function enter(){
@@ -150,6 +219,7 @@ function enter(){
  welcoming=closed=!matchMedia('(prefers-reduced-motion: reduce)').matches
 }
 function mount(){
+ alphaEditing=false
  clearTimeout(openingTimer)
  if(welcoming&&closed&&tab==='book'){
   openingTimer=setTimeout(()=>{if(welcoming&&closed&&tab==='book'&&!editing)$('.front [data-art=open]')?.click()},1450)
@@ -207,18 +277,62 @@ function design(){
 }
 
 let cinema=[]
-function gallery(){
- panel('Pegatinas',`<input id="findArt" placeholder="Busca un gato, cine, flores…" value="${e(q)}"><div class="looks packs">${scrapbook.packs.map(([name],g)=>btn('topic:art'+g,name)).join('')+btn('topic:cinema','Mis palomiteros')}</div><details class="emojis" ${/^[0-9fr]/.test(topic)?'open':''}><summary>Emojis · ${stickers.length}</summary><div class="looks">${btn('topic:f','♥ Favoritas')+btn('topic:r','Recientes')+kinds.map((k,i)=>k?btn('topic:'+i,k):'').join('')}</div></details><small id="groupName"></small>${topic==='cinema'?btn('bucketPhoto','＋ Foto de palomitero'):''}<div class="tiles"></div>`)
- results()
-}
+
 const clean=s=>s.toLowerCase().normalize('NFD').replace(/\p{M}/gu,'')
+const cardRef=o=>o.stamp?'stamp:'+o.stamp:Number.isInteger(o.art)?'art:'+o.art:o.emoji
+function pick(o){
+ add(o)
+ const ref=cardRef(o)
+ draft.recent=[ref,...(draft.recent||[]).filter(n=>n!==ref)].slice(0,48)
+}
+let galleryPage=0
+const sections=[
+ ['Mi álbum',[['f','Favoritas'],['r','Recientes'],['cinema','Mis palomiteros']]],
+ ['Colecciones',atelier.packs.map(p=>[p.id,p.name+' · '+p.count])],
+ ['Ilustraciones',scrapbook.packs.map(([name],i)=>['art'+i,name])],
+ ['Emojis',kinds.flatMap((k,i)=>k?[[String(i),k]]:[])]
+]
+const shortcuts=[['f','♥ Favoritas'],['r','Recientes'],['dogs','Perros'],['cats','Gatos'],['tv','Series'],['cinema','Palomiteros'],['cars','Coches'],['world','Ciudades'],['rides','Atracciones'],['famous','Famosos']]
+const catalogue=[
+ ...atelier.entries.map(s=>({ref:'stamp:'+s.id,topic:s.group,name:s.text,search:s.search,art:s})),
+ ...scrapbook.entries.map((s,i)=>({ref:'art:'+i,topic:'art'+s.group,name:s.text,search:clean(s.name+' '+s.text),art:s})),
+ ...stickers.map(([emoji,name,group,tags],i)=>({ref:i,topic:String(group),name,search:clean([name,emoji,tags].join(' ')),emoji}))
+]
+const byRef=new Map(catalogue.map(s=>[s.ref,s]))
+function gallery(){
+ const options=sections.map(([name,group])=>`<optgroup label="${name}">${group.map(([id,text])=>`<option value="${id}" ${id===topic?'selected':''}>${e(text)}</option>`).join('')}</optgroup>`).join('')
+ panel('Pegatinas',`<div class="finder">
+ <input id="findArt" type="search" autocomplete="off" placeholder="Busca en todo el álbum…" aria-label="Buscar en todo el álbum" value="${e(q)}">
+ <select aria-label="Colección" id="collections">${options}</select>
+ <div class="packs">${shortcuts.map(([id,t])=>btn('topic:'+id,t)).join('')}</div>
+ <div class="cataloguePager"><span id="groupName" role="status"></span><div id="pager"></div></div></div>
+ ${topic==='cinema'?btn('bucketPhoto','＋ Foto de palomitero'):''}<div class="tiles"></div>`)
+ modal.classList.add('gallery')
+ results()
+ const chosen=$('.packs button[aria-pressed=true]')
+ if(chosen&&topic!=='dogs')chosen.parentNode.scrollLeft=Math.max(0,chosen.offsetLeft-chosen.parentNode.offsetLeft-120)
+}
 function results(){
- for(const b of document.querySelectorAll('.packs button'))b.setAttribute('aria-pressed',String(!q&&b.dataset.art==='topic:'+topic))
- const art=scrapbook.entries.flatMap((s,i)=>(q?clean(s.name+' '+s.text).includes(clean(q)):topic==='art'+s.group)?[i]:[])
- const photos=cinema.flatMap((s,i)=>(q?clean('palomitero '+s.name).includes(clean(q)):topic==='cinema')?[i]:[])
- const indexes=q?stickers.flatMap((s,i)=>clean(s.join(' ')).includes(clean(q))?[i]:[]):topic==='f'?draft.favs||[]:topic==='r'?draft.recent||[]:stickers.flatMap((s,i)=>s[2]==topic?[i]:[])
- $('#groupName').textContent=(q?'Resultados':topic==='cinema'?'Mis palomiteros':scrapbook.packs[topic.slice(3)]?.[0]||kinds[topic]|| (topic==='f'?'Favoritas':'Recientes'))+' · '+(indexes.length+art.length+photos.length)
- $('.tiles').innerHTML=photos.map(i=>'<button class="illustration" data-art="bucket:'+i+'"><img src="'+pic(cinema[i].photo)+'" alt="'+e(cinema[i].name)+'">'+e(cinema[i].name)+'</button>').join('')+art.map(i=>'<button class="illustration" data-art="art:'+i+'"><img src="'+scrapbook.entries[i].src+'" alt="'+e(scrapbook.entries[i].text)+'"></button>').join('')+indexes.map(i=>`<button data-art="sticker:${i}" title="${e(stickers[i][1])}">${stickers[i][0]}</button>`).join('')||(topic==='cinema'?'<p>En Sarriguren Center, añade la foto en Cine → Palomiteros. Después abre Decorar mi agenda desde Acceso familiar para usarla. También puedes añadir una foto de este dispositivo.</p>':'<p>Aún no hay pegatinas aquí.</p>')
+ const query=clean(q.trim()),words=query.split(/\s+/)
+ const photos=cinema.map(({name,photo},i)=>({ref:'bucket:'+i,topic:'cinema',search:clean('palomitero '+name),name,photo:pic(photo)}))
+ const saved=topic==='f'?draft.favs:topic==='r'?draft.recent:null
+ const data=query?[...photos,...catalogue].filter(s=>words.every(w=>s.search.includes(w)))
+   .sort((a,b)=>Number(clean(b.name).startsWith(query))-Number(clean(a.name).startsWith(query))):
+   topic==='cinema'?photos:topic==='f'||topic==='r'?(saved||[]).map(k=>byRef.get(k)).filter(Boolean):catalogue.filter(s=>s.topic===topic)
+ for(const b of document.querySelectorAll('.packs button'))b.setAttribute('aria-pressed',String(!query&&b.dataset.art==='topic:'+topic))
+ const take=36,total=data.length,last=Math.max(0,Math.ceil(total/take)-1)
+ galleryPage=Math.min(last,Math.max(0,galleryPage))
+ const start=galleryPage*take
+ $('#groupName').textContent=(query?'Resultados · ':'')+(last?`${start+1}–${Math.min(start+take,total)} de `:'')+new Intl.NumberFormat('es-ES',{useGrouping:'always'}).format(total)
+ $('#pager').innerHTML=last?`<button data-art="catalogue:-1" aria-label="Anteriores" ${!galleryPage?'disabled':''}>‹</button><span>${galleryPage+1} / ${last+1}</span><button data-art="catalogue:1" aria-label="Siguientes" ${galleryPage===last?'disabled':''}>›</button>`:''
+ const tiles=$('.tiles')
+ tiles.innerHTML=data.slice(start,start+take).map(s=>{
+  const label=e(s.name)
+  const fav=(draft.favs||[]).includes(s.ref)?'<i aria-hidden="true">♥</i>':''
+  return s.emoji?`<button data-art="sticker:${s.ref}" title="${label}" aria-label="${label}">${s.emoji}${fav}</button>`:
+   `<button class="illustration" data-art="${e(s.ref)}" title="${label}" aria-label="${label}"><img src="${s.art?s.art.src:s.photo}" alt="${label}">${s.photo?label:''}${fav}</button>`
+ }).join('')||'<p>'+(query?'Prueba otro nombre o busca una palabra más corta.':topic==='cinema'?'Sube tu foto aquí o abre Decorar mi agenda desde Sarriguren Center para usar las fotos de Cine.':topic==='f'?'Elige una pegatina en la hoja y pulsa Ajustar → Favorita.': 'Cuando uses una pegatina la verás aquí.')+'</p>'
+ tiles.scrollTop=0;modal.scrollTop=0
 }
 function props(){
  const o=item()
@@ -226,10 +340,11 @@ function props(){
  ${!closed?`<h3>¿En qué hojas?</h3><div class="looks">${['Día','Semana','Mes','Año'].map((t,i)=>btn('span:'+i,t)).join('')}</div>${field('from','Desde',o.from,'date')+field('to','Hasta',o.to,'date')}<label>Repetir<select data-field="when">${opt({all:'Todos los días',weekdays:'De lunes a viernes',weekend:'Fines de semana',holiday:'Vacaciones escolares',birthday:'Cumpleaños',father:'Con papá',other:'Con mamá'},o.when)}</select></label>`:''}
  ${['memo','bubble','tape'].includes(o.kind)?field('text','Texto',o.text,'text','maxlength="400"')+select('font','Letra',fonts,o.font)+field('color','Tinta',o.color,'color'):''}
  ${o.kind==='bubble'?select('shape','Bocadillo',['Diálogo','Pensamiento','Grito','Susurro'],o.shape)+field('fill','Fondo',o.fill,'color'):''}
- ${range('w','Tamaño',o.w,3,120)+range('r','Giro',o.r,-180,180)+range('alpha','Opacidad',o.alpha,5,100)}
+ ${range('w','Tamaño',o.w,3,120)+range('r','Giro',o.r,-180,180)}
  ${o.path?field('color','Color',o.color,'color'):''}
- </section><div class="looks">${o.emoji!=null?btn('fav',(draft.favs||[]).includes(o.emoji)?'♥ Quitar de favoritas':'♡ Favorita'):''}
- ${btn('lock',o.lock?'Desbloquear':'Bloquear')+btn('mirror','Reflejar')+btn('clone','Duplicar')+btn('up','Al frente')+btn('down','Al fondo')+btn('delete','Eliminar')}
+ </section><div class="looks">${cardRef(o)!=null?btn('fav',(draft.favs||[]).includes(cardRef(o))?'♥ Quitar de favoritas':'♡ Favorita'):''}
+ ${o.stamp?btn('caption',o.hideName?'Mostrar nombre':'Solo dibujo'):''}
+ ${btn('lock',o.lock?'Desbloquear':'Bloquear')+btn('mirror','Reflejar')+btn('clone','Duplicar')+btn('delete','Eliminar')}
  ${['owner','child'].includes(role())?btn('letter','✉ Compartir en un sobre'):''}</div>`)
 }
 function photo(water,bucket=false){
@@ -413,14 +528,20 @@ async function action(a){
   editRight=false;editing=false;draft=null;undo=[];selected=-1;pen='';repaint();if(op==='save')flash('Álbum guardado ✓');return
  }
  if(op==='gallery'||op==='topic'){
-  if(v){topic=v;q=''}
+  if(v){topic=v;q='';galleryPage=0}
   cinema=draft.cinema||[]
   if(topic==='cinema'&&window.cinemaAlbum&&user()){
    try{const local=await window.cinemaAlbum.photos();cinema=[...local,...cinema.filter(t=>!local.some(p=>p.photo===t.photo))]}catch{flash('No se pudo consultar la colección')}
   }
   return gallery()
  }
- if(op==='art')return add({kind:'illustrated',art:+v,w:31,text:scrapbook.entries[v].text})
+ if(op==='catalogue'){galleryPage+=+v;return results()}
+ if(op==='stamp'){
+  const entry=atelier.byId.get(v)
+  if(entry)return pick({kind:'illustrated',stamp:v,w:31,text:entry.text})
+  return
+ }
+ if(op==='art')return pick({kind:'illustrated',art:+v,w:31,text:scrapbook.entries[v].text})
  if(op==='bucket'){
   const obj=cinema[v]
   if(!pic(obj?.photo))return
@@ -428,7 +549,7 @@ async function action(a){
   draft.cinema=[obj,...(draft.cinema||[]).filter(t=>t.photo!==obj.photo)]
   return
  }
- if(op==='sticker'){add({text:stickers[v][0],emoji:+v});draft.recent=[+v,...(draft.recent||[]).filter(n=>n!=v)].slice(0,48);return}
+ if(op==='sticker')return pick({text:stickers[v][0],emoji:+v})
  if(op==='photo'||op==='water'||op==='bucketPhoto')return photo(op==='water',op==='bucketPhoto')
  if(op==='speech')return panel('Bocadillo','<textarea id="speech" placeholder="¿Qué quieres decir?" maxlength="160"></textarea><div class="looks">'+['Diálogo','Pensamiento','Grito','Susurro'].map((t,i)=>btn('bubble:'+i,t)).join('')+'</div>')
  if(op==='bubble'){
@@ -443,8 +564,10 @@ async function action(a){
  if(op==='draw'){paint=$('#paint').value;size=+$('#size').value;pen=v;selected=-1;return repaint()}
  if(op==='stop'){pen='';return repaint()}
  if(op==='undo'){if(undo.length)draft=undo.pop();selected=-1;return repaint()}
- if(op==='layers')return panel('Capas de esta hoja',items().map((t,i)=>matches(t,day,closed)||i===selected?btn('layer:'+i,e(t.text?.slice(0,30)|| (t.path?'Dibujo':'Foto'))+' · '+(i+1)):'').join('')||'Añade una pegatina para empezar.')
- if(op==='props'||op==='layer'){if(v)selected=+v;snapshot();return props()}
+ if(op==='layers')return layerMenu()
+ if(op==='layer'){selected=+v;pen='';return repaint()}
+ if(op==='order')return reorder(v)
+ if(op==='props'){snapshot();return props()}
  if(op==='design'){snapshot();return design()}
  if(op==='wm'){draft.years[yr()].mark=v||'';return repaint()}
  if(op==='look'||op==='copyYear'){
@@ -458,10 +581,15 @@ async function action(a){
   const mon=shift(day,-((new Date(day+'T12:00:00').getDay()+6)%7))
   ;[o.from,o.to]=[[day,day],[mon,shift(mon,6)],[first(day),shift(next(day),-1)],[yr()+'-01-01',yr()+'-12-31']][v];return props()
  }
- if(op==='fav'){const f=draft.favs||[];draft.favs=f.includes(o.emoji)?f.filter(n=>n!==o.emoji):[o.emoji,...f];return props()}
+ if(op==='fav'){
+  const f=draft.favs||[],ref=cardRef(o)
+  draft.favs=f.includes(ref)?f.filter(n=>n!==ref):[ref,...f]
+  return props()
+ }
+ if(op==='caption'){o.hideName=!o.hideName;return repaint()}
  if(op==='clone'){const copy={...o,lock:false};delete copy.x;delete copy.y;return add(copy)}
  if(op==='mirror'||op==='lock')o[op]=!o[op]
- if(['delete','up','down'].includes(op)){draft.items.splice(selected,1);selected=op==='delete'?-1:op==='up'?draft.items.push(o)-1:(draft.items.unshift(o),0)}
+ if(op==='delete'){draft.items.splice(selected,1);selected=-1}
  repaint()
 }
 
@@ -524,7 +652,8 @@ document.addEventListener('click',async ev=>{
 })
 document.addEventListener('input',ev=>{
  const t=ev.target,k=t.dataset.field
- if(t.id==='findArt'){q=t.value;results()}
+ if(t.id==='transparency'&&editing)return changeAlpha(t.value)
+ if(t.id==='findArt'){q=t.value;galleryPage=0;results()}
  if(!k||!editing)return
  const o=t.closest('[data-fields=style]')?draft.years[yr()]:item()
  if(o.path&&k==='w')o.h*=+t.value/o.w

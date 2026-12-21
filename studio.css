@@ -98,7 +98,7 @@ body:has(.bookbar) #notice:not(:empty){bottom:72px;left:50%;right:auto;transform
 .decal:has(svg) span,.decal svg{width:100%;height:100%;overflow:visible}
 .editing .artwork{pointer-events:auto;touch-action:none}
 .editing .decal{cursor:grab}
-.chosen{outline:2px dashed #198578;z-index:5}
+
 .chosen>b{position:absolute;right:-13px;bottom:-13px;font:18px system-ui;background:#145752;color:white;border:2px solid white;padding:3px;border-radius:50%;cursor:nwse-resize}
 body:has(.editing) nav{display:none}
 .artbar,.looks{display:flex;flex-wrap:wrap;justify-content:center;gap:4px;padding:5px 0}

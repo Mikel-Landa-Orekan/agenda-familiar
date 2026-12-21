@@ -1,0 +1,73 @@
+/* The artwork container deliberately has no stacking context. */
+.artwork{z-index:auto}
+.artwork .decal{z-index:2}
+.artwork .decal.behind{z-index:0}
+.writing,.emboss,.folioHeading{position:relative;z-index:1}
+.leaf .bookbar,.leaf .pageTurn,.front>.bookbar,.front>button[data-art]{position:relative;z-index:3}
+.editing :is(.writing,.emboss,.folioHeading,.bookbar,.pageTurn,.front>button){pointer-events:none}
+.artwork .decal.chosen{outline:2px dashed #198578}
+.artwork .decal[data-i="-2"]{pointer-events:none}
+.layerBar{display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:4px 10px;padding:4px;margin-top:3px;background:#fffdf6;border:1px solid #e6dac9;border-radius:13px;font-size:13px;color:var(--brand)}
+.moveLayer{display:flex;gap:1px}
+.layerBar button[data-art]{display:flex;align-items:center;gap:2px;font-size:12px;padding:4px 7px;margin:0;border-radius:7px;min-height:32px}
+.moveLayer button[data-art]{background:transparent}
+.moveLayer svg{width:18px;height:18px}
+.moveLayer small{display:none}
+@media(max-width:1000px) and (min-height:501px){
+ .layerBar .moveLayer button[data-art]{display:grid;place-items:center;gap:0;padding:2px 6px;min-height:39px}
+ .moveLayer small{display:block;font:600 11px/1.1 system-ui}
+ .layerBar .inkSide{padding-inline:6px;min-height:38px}
+}
+@media(max-width:355px){
+ .layerBar .moveLayer button[data-art]{padding-inline:3px}
+ .layerBar .inkSide{font-size:11px}
+ .layerBar{column-gap:3px}
+}
+.layerBar button:disabled{opacity:.3}
+.layerBar .inkSide[aria-pressed=true]{background:var(--brand);color:white}
+.layerBar label{display:flex;align-items:center;gap:8px;margin:0;font:600 12px system-ui;min-width:0}
+.layerBar input{width:clamp(92px,27vw,210px);accent-color:var(--brand);min-height:25px;padding:0;margin:0}
+.layerBar output{width:42px;text-align:right;font-variant-numeric:tabular-nums}
+.stackCaption{margin:0 0 12px;font-size:14px;color:#846a59}
+.stackList button[data-art]{display:grid;width:100%;margin:5px 0;grid-template-columns:52px 1fr;gap:0 12px;align-items:center;text-align:left;background:white;border:1px solid #e5dac9;overflow-wrap:anywhere}
+.stackList .sample{grid-row:span 2;display:block;position:relative;height:48px;overflow:hidden}
+.stackList button[aria-pressed=true]{background:var(--light);border-color:var(--brand)}
+.stackList small{font-weight:400}
+.inkDivider{display:flex;align-items:center;gap:7px;margin:10px 0;color:#7a4224;font:600 19px Ink}
+.inkDivider:after,.inkDivider:before{content:'';flex:1;border-top:1px dashed #bd8f6c}
+@media(max-width:1000px){.moveLayer span{display:none}.layerBar button[data-art]{min-width:33px}}
+@media(max-width:650px){.layerBar label{width:100%;padding-inline:6px}.layerBar input{flex:1}}
+@media(max-height:500px){.layerBar{flex-wrap:nowrap;gap:4px;padding-block:0}.layerBar button[data-art]{font-size:11px;white-space:nowrap}.layerBar label{width:auto}.layerBar input{width:min(17vw,160px)}}
+@media(max-width:550px) and (max-height:500px){.layerBar{flex-wrap:wrap}}
+
+.artpanel.gallery[open]{display:flex;flex-direction:column;max-height:92dvh;height:min(92dvh,775px);padding:0 12px 10px;width:min(96vw,690px);overflow:hidden}
+.gallery .arttop{padding:8px 2px 6px}
+.gallery .arttop h2{font-size:23px}
+.gallery .finder{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;flex-shrink:0}
+.gallery :is(#findArt,#collections){margin:0;padding:7px;border-radius:11px;font-size:16px;min-height:37px;background-color:white;color:var(--brand)}
+.gallery #findArt{grid-column:1/-1}
+.gallery #collections{grid-column:1/-1;font-weight:600}
+.gallery .packs{position:relative;grid-column:1/-1;display:flex;overflow:auto;gap:6px;scrollbar-width:thin;padding:0;justify-content:start}
+.gallery .packs button[data-art]{background:#f0e5d7;white-space:nowrap;margin:0;font:600 13px system-ui;color:#553b30}
+.gallery .packs button[aria-pressed=true]{color:white;background:var(--brand)}
+.cataloguePager{display:flex;grid-column:1/-1;justify-content:space-between;align-items:center;color:#755644;font:600 13px system-ui;margin:0 0 5px}
+#pager{display:flex;align-items:center;gap:12px}
+#pager button[data-art]{font:700 23px/1 system-ui;background:#f4e3cd;color:#793e28;width:40px;padding:0;margin:0}
+#pager button:disabled{opacity:.35}
+.gallery .tiles{flex:1;grid-auto-rows:max-content;align-content:start;overflow-y:auto;overscroll-behavior:contain;border-top:1px dashed #c3ae99;padding:7px 2px 15px}
+.gallery .tiles button[data-art]{position:relative;display:grid;place-items:center;min-width:0;margin:0}
+.gallery .tiles:has(.illustration){grid-template-columns:repeat(auto-fill,minmax(min(97px,31%),1fr));gap:5px}
+.gallery .tiles button.illustration{width:100%;min-height:90px;padding:3px;grid-template-columns:minmax(0,1fr);background:linear-gradient(130deg,#f6ebd9,#ebdecc);color:#553b30;overflow-wrap:anywhere;box-shadow:none;border:1px solid #e6d9c7}
+.gallery .tiles button.illustration:hover,.gallery .tiles button:focus-visible{background:#ffdeaa;border-color:#ac6b50}
+.gallery .tiles img{height:auto;max-height:123px;aspect-ratio:168/148;object-fit:contain;filter:drop-shadow(0 3px 1px #70451e30)}
+.gallery .tiles i{color:#ae3c58;background:white;border-radius:50%;font:16px/19px system-ui;position:absolute;top:3px;right:3px;width:19px}
+@media(min-width:545px){.gallery #findArt,.gallery #collections{grid-column:span 1}}
+@media(max-height:500px) and (min-width:545px){
+ .artpanel.gallery[open]{height:96dvh;max-height:96dvh}
+ .gallery .arttop{padding:3px 0}
+ .gallery .finder{gap:4px;grid-template-columns:1fr 1fr auto}
+ .gallery .packs{grid-row:2}
+ .cataloguePager{grid-column:3;grid-row:1;gap:10px;margin:0}
+ .cataloguePager #pager{gap:4px}
+ .gallery .tiles{margin-top:5px}
+}
