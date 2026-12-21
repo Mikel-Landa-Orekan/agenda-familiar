@@ -11,8 +11,10 @@ const first=d=>d.slice(0,7)+'-01',next=(d,n=1)=>first(shift(first(d),n>0?32:-1))
 const pad=n=>String(n).padStart(2,'0')
 const hex=a=>Array.from(new Uint8Array(a),x=>x.toString(16).padStart(2,'0')).join('')
 let day=today(),token=get('token'),inv=new URLSearchParams(location.hash.slice(1)).get('invite'),data,tab=get('start')||'home',seq=0,install,loading=false
-if(inv&&/^[a-f0-9]{64}$/.test(inv)){if(!token){save('pending',inv);save('family',new URLSearchParams(location.search).get('family')==='other'?'other':'father')};history.replaceState(null,'',location.pathname)}
+if(inv&&/^[a-f0-9]{64}$/.test(inv)){if(!token){save('pending',inv);save('family',new URLSearchParams(location.search).get('family')==='other'?'other':'father')};history.replaceState(null,'',location.pathname+(location.search.includes('studio=1')?'?studio=1':''))}
 if(tab==='last')tab=get('last')||'home'
+modal.addEventListener('close',()=>{if(!modal.open)modal.classList.remove('artpanel')})
+studio.start()
 // The authenticated account never changes. Preview only changes presentation.
 let preview='owner'
 const modes={owner:'Mi vista',mother:'Miryam',paternal:'Familia de Mikel',maternal:'Familia de Miryam',child:'Nerea'}
@@ -86,7 +88,7 @@ async function connect(force=false){
  if(token)return load()
  const code=get('pending')
  if(!valid(code))return unpaired()
- if(!force&&!standalone()){
+ if(!force&&!standalone()&&!(location.search.includes('studio=1')&&navigator.userAgent.includes('Electron/'))){
   if(embedded)return welcome('Abre el enlace original en '+(ios?'Safari':'tu navegador habitual')+' para vincular la agenda. Si lo necesitas, copia el enlace y ábrelo allí.',button('copyOriginal','Copiar enlace privado','main'))
   if(ios)return welcome('Para añadir el icono a tu iPhone o iPad, copia primero la invitación.',button('copyInvite','Copiar invitación','main')+button('openHere','Usar solo en Safari'))
   if(!android)return welcome('Para instalarla en tu teléfono abre el enlace en el móvil. Si continúas aquí, la invitación se usará en este navegador.',button('openHere','Abrir en este navegador','main'))
@@ -127,7 +129,7 @@ async function load(){
  if(!token)return connect()
  const from=first(day),to=shift(next(day),30)
  try{
- const result=await api('read',{from,to})
+ const [result]=await Promise.all([api('read',{from,to}),studio.sync()])
  if(id!==seq)return
  if((result.role==='owner')!==own)throw Error('Esta invitación corresponde a la otra aplicación')
  data=result;document.body.classList.add('ready');render()
@@ -281,11 +283,11 @@ function calendar(){
 function leaf(d,right=false){
  const date='<label>Elegir fecha<input aria-label="Elegir fecha" type="date" min="2020-01-01" max="2198-12-31" id="day" value="'+d+'"></label>'
  const bar=right?'<span class="folioYear">'+d.slice(0,4)+'</span>'+button('day:'+d,'Abrir día →'):date+button('now','Hoy')+controls(true)
- const foot=right?button('next','Siguiente ›'):button('prev','‹ Anterior')+button('next','Siguiente ›')
- return '<div class="leaf'+(right?' right':'')+'"><div class="bookbar">'+bar+'</div><h1>'+format(d)+(right?'':'<small>'+d.slice(0,4)+'</small>')+'</h1><div class="writing">'+notes(d)+'</div><div class="pageTurn">'+foot+'</div></div>'
+ const foot=right?button('next','Siguiente ›'):button('prev','‹ Anterior')+studio.close()+button('next','Siguiente ›')
+ return '<div class="leaf'+(right?' right':'')+'"><div class="watermark"></div><div class="artwork"></div><div class="bookbar">'+bar+'</div><h1>'+format(d)+studio.tools()+(right?'':'<small>'+d.slice(0,4)+'</small>')+'</h1><div class="writing">'+notes(d)+'</div><div class="pageTurn">'+foot+'</div></div>'
 }
 function book(){
- return '<section class="cover"><div class="spread">'+leaf(day)+leaf(shift(day,1),true)+'</div></section>'
+ return studio.bookView()
 }
 // Move the crease from the lower outer corner. The back is reflected
 // across it, revealing the next page continuously, including on reverse.
@@ -302,6 +304,7 @@ function preparePaper(){
 }
 // Short fibres at the edge, a broader swish and a soft landing.
 function playPaper(){
+ if(get('haptics')==='on'&&!matchMedia('(prefers-reduced-motion: reduce)').matches)navigator.vibrate?.(12)
  const ctx=paperAudio
  if(!ctx||ctx.state!=='running'||get('paperSound')==='off')return
  try{
@@ -329,7 +332,7 @@ function playPaper(){
 const bindings={Avellana:'#864522',Burdeos:'#79233a',Bosque:'#205c49',Marino:'#214269',Lavanda:'#67518a',Grafito:'#414148'}
 const binding=()=>/^#[0-9a-f]{6}$/i.test(get('binding')||'')?get('binding'):bindings.Avellana
 function paperSettings(){
- return '<article class="paperSettings"><h2>Mi agenda de papel</h2><label class="check"><input id="paperSound" type="checkbox" '+(get('paperSound')==='off'?'':'checked')+'>Sonido al pasar la hoja</label><div class="bindingLabel"><label for="binding">Color del lomo</label><input id="binding" type="color" value="'+binding()+'"></div><div class="swatches">'+Object.entries(bindings).map(([name,value])=>'<button type="button" aria-label="'+name+'" title="'+name+'" data-act="leather:'+value+'"></button>').join('')+'</div><div class="bindingSample" aria-hidden="true"><span>Mi agenda</span></div></article>'
+ return '<article class="paperSettings"><h2>Mi agenda de papel</h2><label class="check"><input id="paperSound" type="checkbox" '+(get('paperSound')==='off'?'':'checked')+'>Sonido al pasar la hoja</label><label class="check"><input id="haptics" type="checkbox" '+(get('haptics')==='on'?'checked':'')+'>Vibración suave si el móvil la admite</label><div class="bindingLabel"><label for="binding">Color del lomo</label><input id="binding" type="color" value="'+binding()+'"></div><div class="swatches">'+Object.entries(bindings).map(([name,value])=>'<button type="button" aria-label="'+name+'" title="'+name+'" data-act="leather:'+value+'"></button>').join('')+'</div><div class="bindingSample" aria-hidden="true"><span>Mi agenda</span></div></article>'
 }
 function styleBinding(value){
  document.body.style.setProperty('--binding',value)
@@ -346,13 +349,13 @@ function styleBinding(value){
 async function flip(n){
  const stage=$('.spread')
  if(!stage||matchMedia('(prefers-reduced-motion: reduce)').matches)return
- const wide=matchMedia('(min-width:800px)').matches
+ const wide=false
  const w=stage.clientWidth/(wide?2:1),h=stage.clientHeight
  if(!w||!h)return
  const left=wide?w:0,backwards=n<0
  const target=document.createElement('div')
  target.className='turn-target'
- target.innerHTML=leaf(day)+leaf(shift(day,1),true)
+ target.innerHTML=leaf(day);studio.decorate(target.firstChild,day)
  target.inert=true;target.querySelector('[id]')?.removeAttribute('id')
  const original=stage.querySelectorAll('.leaf')
  const top=backwards?target.children[wide?1:0]:original[wide?1:0]
@@ -485,21 +488,21 @@ function pdfSheet(jpeg){
 
 function inbox(){
  if(previewing())return '<h1>Avisos</h1><article>Los mensajes privados no se incluyen en la vista previa.</article>'+button('views','Cambiar vista','main')
- return '<h1>Avisos</h1>'+(family()?button('new','Nuevo mensaje','main'):'')+data.messages.map(m=>'<article><small>'+e(m.name)+' · '+e(m.state)+'</small><h2>'+format(m.day)+(m.last_day!==m.day?' — '+format(m.last_day):'')+'</h2><p>'+e(m.body)+'</p>'+e(m.reply)+(user()&&m.state==='pendiente'?button('reply:'+m.id,'Responder'):'')+'</article>').join('')+
+ return '<h1>Avisos</h1>'+studio.mail()+(family()?button('new','Nuevo mensaje','main'):'')+data.messages.map(m=>'<article><small>'+e(m.name)+' · '+e(m.state)+'</small><h2>'+format(m.day)+(m.last_day!==m.day?' — '+format(m.last_day):'')+'</h2><p>'+e(m.body)+'</p>'+e(m.reply)+(user()&&m.state==='pendiente'?button('reply:'+m.id,'Responder'):'')+'</article>').join('')+
  data.alerts.map(x=>'<article><small>'+new Date(x.at).toLocaleString('es-ES')+'</small><p>'+e(x.body)+'</p></article>').join('')+(!data.messages.length&&!data.alerts.length?'<article>Sin avisos pendientes.</article>':'')
 }
 function privateInvite(){return location.origin+location.pathname+(get('family')==='other'?'?family=other':'')+'#invite='+get('pending')}
 function settings(){
  if(previewing())return '<h1>Vista previa</h1><article><h2>'+modes[preview]+'</h2><p>Solo lectura · Calendarios predeterminados</p>'+scopes().map(k=>'<p>'+glyph[k]+' '+labels[k]+'</p>').join('')+button('views','Cambiar vista')+button('view:owner','Volver a mi agenda','main')+'</article>'
- return installPanel()+'<h1>Ajustes</h1>'+paperSettings()+'<article><h2>'+e(data.name)+'</h2><label>Al abrir<select id="start">'+opt({home:'Resumen de hoy',calendar:'Calendario mensual',book:'Agenda manuscrita',last:'Última vista'},get('start')||'home')+'</select></label>'+(data.role==='reader'&&data.scopes.includes('custody')?'<label>Colores de custodia<select id="family">'+opt({father:'Familia de Mikel',other:'Familia de Miryam'},palette())+'</select></label>':'')+'<h3>Mis calendarios</h3>'+data.scopes.map(k=>'<label class="check"><input type=checkbox data-scope="'+k+'" '+(scopes().includes(k)?'checked':'')+'>'+labels[k]+'</label>').join('')+'</article><article>'+button('push','Activar notificaciones')+button('unpush','Desactivar notificaciones')+(user()?button('widget','Vincular widget Android'):'')+button('unlink','Desvincular teléfono')+'</article><small>Los permisos se gestionan desde el ordenador. Esta agenda requiere Internet.</small>'}
+ return installPanel()+'<h1>Ajustes</h1>'+studio.settingsCard()+paperSettings()+'<article><h2>'+e(data.name)+'</h2><label>Al abrir<select id="start">'+opt({home:'Resumen de hoy',calendar:'Calendario mensual',cover:'Portada',book:'Agenda manuscrita',last:'Última vista'},get('start')||'home')+'</select></label>'+(data.role==='reader'&&data.scopes.includes('custody')?'<label>Colores de custodia<select id="family">'+opt({father:'Familia de Mikel',other:'Familia de Miryam'},palette())+'</select></label>':'')+'<h3>Mis calendarios</h3>'+data.scopes.map(k=>'<label class="check"><input type=checkbox data-scope="'+k+'" '+(scopes().includes(k)?'checked':'')+'>'+labels[k]+'</label>').join('')+'</article><article>'+button('push','Activar notificaciones')+button('unpush','Desactivar notificaciones')+(user()?button('widget','Vincular widget Android'):'')+button('unlink','Desvincular teléfono')+'</article><small>Los permisos se gestionan desde el ordenador. Esta agenda requiere Internet.</small>'}
 function render(){
  const nav={home:['⌂','Hoy'],calendar:['▦','Mes'],book:['✎','Agenda'],inbox:['♡','Avisos'],settings:['⚙','Ajustes']}
  if(!nav[tab])tab='home'
  heading()
  $('nav').innerHTML=Object.entries(nav).map(([k,[i,t]])=>button(k,'<b>'+i+'</b>'+t+(k==='inbox'&&!previewing()&&data.messages.some(m=>m.state==='pendiente')?' •':''),tab===k?'active':'')).join('')
  app.innerHTML=(nowReady&&!previewing()&&tab!=='settings'?installPanel():'')+({calendar,book,home,inbox,settings})[tab]()
- styleBinding(binding())
- if(!previewing())save('last',tab)
+ styleBinding(studio.bindingColor());studio.mount()
+ if(!previewing()&&!studio.editing()){save('last',tab);save('lastDay',day)}
 }
 function openForm(id,heading,content){
  modal.innerHTML='<form id="'+id+'"><h2>'+heading+'</h2>'+content+'<div class="ends">'+button('cancel','Cancelar')+'<button class="main">Confirmar</button></div></form>'
@@ -541,11 +544,11 @@ async function notify(on){
 }
 async function act(a){
  const [op,v]=a.split(':')
- if(op==='leather'&&!previewing()&&Object.values(bindings).includes(v)){save('binding',v);styleBinding(v);return}
+ if(op==='leather'&&!previewing()&&Object.values(bindings).includes(v)){await studio.changeBinding(v);save('binding',v);styleBinding(v);return}
  if(op==='views')return viewMenu()
  if(op==='view'){
   if(!administrator()||!Object.hasOwn(modes,v))return
-  preview=v;modal.close();render();return
+  preview=v;studio.reset();modal.close();render();return
  }
  if(previewing()&&!['cancel','calendar','home','inbox','settings','book','prev','next','now','pick','day','annual','print','reload'].includes(op)){
   flash('Vista previa de solo lectura. Vuelve a «Mi vista» para hacer cambios.');return
@@ -595,12 +598,12 @@ async function act(a){
  }
  if(op==='reply')return reply(v)
  if(op==='new')return openForm('message','Comunicar a Mikel','<label>Tipo<select name=kind>'+opt({'info':'Informar · sin aprobación',...(data.scopes.includes('custody')?{request:'Solicitar cambio de custodia'}:{})},'info')+'</select></label>'+dates()+'<label>Mensaje, horarios o propuesta<textarea required name=body maxlength=1000></textarea></label>')
- if(['calendar','book','home','inbox','settings'].includes(op)){tab=op;if(tab==='home')day=today();window.scrollTo(0,0)}
- if(op==='pick'||op==='day'){day=v;if(op==='day')tab='book'}
+ if(['calendar','book','home','inbox','settings'].includes(op)){tab=op;studio.reset();if(tab==='home')day=today();window.scrollTo(0,0)}
+ if(op==='pick'||op==='day'){studio.reset();day=v;if(op==='day')tab='book'}
  if(op==='now')day=today()
  if(op==='next'||op==='prev'){
    const n=op==='next'?1:-1
-   const target=tab==='calendar'?next(day,n):shift(day,n*(matchMedia('(min-width:800px)').matches?2:1))
+   const target=tab==='calendar'?next(day,n):shift(day,n)
    if(target<'2020-01-01'||target>'2198-12-31')return
    if(tab==='book'){
     preparePaper()
@@ -627,7 +630,8 @@ document.addEventListener('input',ev=>{
 })
 document.addEventListener('change',ev=>{
  const t=ev.target
- if(t.id==='binding'&&!previewing()){save('binding',t.value);styleBinding(t.value)}
+ if(t.id==='binding'&&!previewing()){const v=t.value;run(async()=>{await studio.changeBinding(v);save('binding',v);styleBinding(v)})}
+ if(t.id==='haptics'&&!previewing())save('haptics',t.checked?'on':'off')
  if(t.id==='paperSound'&&!previewing()){
   save('paperSound',t.checked?'on':'off')
   if(t.checked)preparePaper()
@@ -641,11 +645,19 @@ document.addEventListener('change',ev=>{
 })
 let x,y
 app.ontouchstart=ev=>{x=ev.touches[0].clientX;y=ev.touches[0].clientY}
-app.ontouchend=ev=>{const dx=ev.changedTouches[0].clientX-x;if(['book','calendar'].includes(tab)&&data&&Math.abs(dx)>65&&Math.abs(dx)>Math.abs(ev.changedTouches[0].clientY-y)*1.4)run(()=>act(dx<0?'next':'prev'))}
+app.ontouchmove=ev=>{
+ const el=$('.spread:not(.turning)'),dx=ev.touches[0].clientX-x
+ if(!el||studio.editing()||loading||ev.touches.length!==1||Math.abs(dx)<15||Math.abs(dx)<Math.abs(ev.touches[0].clientY-y)*1.4||matchMedia('(prefers-reduced-motion: reduce)').matches)return
+ el.style.setProperty('--lift',Math.min(42,Math.abs(dx)*.45)+'px')
+ el.classList.toggle('liftLeft',dx>0);el.classList.toggle('liftRight',dx<0)
+}
+function releaseLift(){$('.spread')?.classList.remove('liftRight','liftLeft')}
+app.ontouchcancel=releaseLift
+app.ontouchend=ev=>{releaseLift();if(studio.editing()||studio.closed())return;const dx=ev.changedTouches[0].clientX-x;if(['book','calendar'].includes(tab)&&data&&Math.abs(dx)>65&&Math.abs(dx)>Math.abs(ev.changedTouches[0].clientY-y)*1.4)run(()=>act(dx<0?'next':'prev'))}
 addEventListener('beforeinstallprompt',ev=>{ev.preventDefault();install=ev;syncInstall()})
 addEventListener('appinstalled',()=>{installed=true;syncInstall()})
 addEventListener('offline',()=>{if(token){seq++;data=null;modal.close();$('#views')?.remove();app.innerHTML='<article>Sin conexión. La agenda necesita Internet.</article>';$('nav').innerHTML=''}})
 addEventListener('online',()=>{if(!connecting)load()})
-document.addEventListener('visibilitychange',()=>{if(!document.hidden&&!modal.open&&!loading&&!connecting&&token)load()})
+document.addEventListener('visibilitychange',()=>{if(!studio.editing()&&!document.hidden&&!modal.open&&!loading&&!connecting&&token)load()})
 if('serviceWorker'in navigator)navigator.serviceWorker.register('./sw.js').catch(()=>{})
 if(document.prerendering)document.addEventListener('prerenderingchange',()=>load(),{once:true});else load()
