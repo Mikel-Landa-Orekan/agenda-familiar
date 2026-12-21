@@ -44,12 +44,7 @@ body:has(.bookbar) .install{display:none}
 .cover{
  flex:1;display:grid;grid-template-rows:minmax(0,1fr);grid-template-columns:minmax(0,1fr);
  position:relative;isolation:isolate;min-height:0;padding:10px 12px 12px 21px;overflow:hidden;
- border:1px solid #48230f;border-radius:12px 18px 18px 12px;
- background:
- linear-gradient(90deg,#371b10,#9e5e37 4px,#834727 8px,#45220f 13px,#bd8152 15px,transparent 19px,transparent calc(100% - 5px),#b77542 calc(100% - 3px),#482210),
- repeating-radial-gradient(ellipse at 30% 50%,#ffd1a018 0 1px,#39160a12 1px 2px,transparent 2px 4px) 0 0/7px 5px,
- repeating-linear-gradient(117deg,#51210824 0 1px,transparent 1px 4px),
- linear-gradient(165deg,#9d5a30,#693418 44%,#9f562d 83%,#663719);
+ border:1px solid;border-radius:12px 18px 18px 12px;
  box-shadow:inset 0 2px 2px #ffd29980,inset 0 -3px 4px #391c10aa,0 3px 6px #391c1044
 }
 .cover::before{content:'';position:absolute;inset:4px 5px 5px 16px;border:1px dashed #e2a56bba;border-radius:5px 13px 13px 5px;pointer-events:none}
@@ -127,3 +122,38 @@ header #views{display:inline-flex;align-items:center;gap:4px;border:1px solid #f
  dialog.annual canvas{margin:0;border:0;width:100%;max-height:99vh;object-fit:contain}
  dialog.annual::backdrop{background:transparent}
 }
+.cover,.bindingSample{
+ --dark-hide:color-mix(in srgb,var(--binding) 54%,#100c0a);
+ --shine:color-mix(in srgb,var(--binding) 65%,#fff2dc);
+ --stitched:color-mix(in srgb,var(--binding) 34%,#fff2d5);
+ border-color:var(--dark-hide);
+ background:
+ linear-gradient(90deg,var(--dark-hide),var(--shine) 4px,var(--binding) 8px,var(--dark-hide) 13px,var(--shine) 15px,transparent 19px,transparent calc(100% - 5px),var(--shine) calc(100% - 3px),var(--dark-hide)),
+ repeating-radial-gradient(ellipse at 30% 50%,#fff7ec20 0 1px,#1a090d15 1px 2px,transparent 2px 4px) 0 0/7px 5px,
+ repeating-linear-gradient(117deg,#17050516 0 1px,transparent 1px 4px),
+ linear-gradient(165deg,var(--binding),var(--dark-hide) 44%,var(--binding) 83%,var(--dark-hide))
+}
+.cover::before,.bindingSample::before{border-color:var(--stitched)}
+@media(min-width:800px){.cover::after{background:linear-gradient(90deg,transparent,var(--shine),var(--dark-hide) 48%,var(--binding),var(--dark-hide) 57%,transparent)}}
+/* Only the stationary paper stack has a clipped edge. A turning sheet
+   and its cast shadow pass above both the stitching and the binding. */
+.cover,.spread.turning{overflow:visible}
+.cover:has(.turning){z-index:5;pointer-events:none}
+.spread.turning .leaf:not(.right){border-radius:3px 4px 4px 3px}
+.floating-page{position:absolute;inset:0;pointer-events:none;z-index:6;filter:drop-shadow(-4px 6px 6px #3819034f)}
+.turn-back{box-shadow:inset 0 0 0 1px #b29d7555;border-radius:4px}
+.turn-back::after{background:repeating-linear-gradient(transparent 0 28px,#84aeb71c 28px 29px)}
+.turn-shade{pointer-events:none}
+.paperSettings .check{gap:10px}
+.bindingLabel,.swatches{display:flex;align-items:center;justify-content:space-between;gap:4px}
+.bindingLabel label{font-weight:700}
+.bindingLabel input{width:53px;height:40px;padding:3px;margin:0;border-radius:9px}
+.swatches{margin:12px 0}
+.swatches button{flex:1;max-width:48px;min-width:0;min-height:36px;padding:0;border:3px solid #fffefa;border-radius:12px}
+.swatches button[aria-pressed=true]{outline:2px solid var(--brand)}
+.swatches button[aria-pressed=true]::before{content:'✓';color:white;text-shadow:0 1px 3px #000}
+.bindingSample{border:1px solid var(--dark-hide);padding:9px 10px 11px 22px;position:relative;border-radius:8px 13px 13px 8px}
+.bindingSample::before{content:'';position:absolute;inset:4px 4px 5px 16px;border:1px dashed var(--stitched);border-radius:5px}
+.bindingSample span{display:block;color:#194270;background:linear-gradient(90deg,#d2b998,#fffbed 7%,#fffdf3 94%,#e0d1b3);padding:6px 15px;font:26px Ink;box-shadow:1px 2px 0 #c6b397}
+.note.break i{background:#ffefd3;color:#8f4e24}
+.leaf .note.break b{color:#99402d;background:linear-gradient(transparent 68%,#fdd9937a 68%)}

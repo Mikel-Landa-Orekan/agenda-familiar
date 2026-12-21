@@ -212,7 +212,9 @@ function legend(){return scopes().includes('custody')?'<div class="keyline">'+ke
 
 function notes(d){
  const info=data.days[d];if(!info)return '<p>Sin planificación disponible para esta fecha.</p>'
- return scopes().map(k=>{const s=describe(k,info[k],d);return s?'<div class="note '+k+'"><i>'+glyph[k]+'</i><div><small>'+labels[k]+'</small><b>'+e(s)+'</b></div></div>':''}).join('')||'<p>Sin anotaciones visibles.</p>'
+ return scopes().map(k=>{const s=describe(k,info[k],d)
+ if(k==='school'&&/^Vacaciones de (Navidad|Semana Santa|verano)$/.test(info[k]))return '<div class="note break"><i>☀</i><div><small>Colegio</small><b>'+e(info[k])+'</b></div></div>'
+ return s?'<div class="note '+k+'"><i>'+glyph[k]+'</i><div><small>'+labels[k]+'</small><b>'+e(s)+'</b></div></div>':''}).join('')||'<p>Sin anotaciones visibles.</p>'
 }
 function picker(){return '<div class="picker">'+button('prev','‹')+'<input aria-label="Fecha" type="date" min="2020-01-01" max="2198-12-31" id="day" value="'+day+'">'+button('now','Hoy')+button('next','›')+'</div>'}
 function controls(compact=false){return data.days[day]?(user()?button('edit','✎ Editar día','main'):family()?button('new',compact?'Comunicar':'Informar o pedir un cambio','main'):''):''}
@@ -287,6 +289,60 @@ function book(){
 }
 // Move the crease from the lower outer corner. The back is reflected
 // across it, revealing the next page continuously, including on reverse.
+const turnDuration=1150
+let paperAudio
+function preparePaper(){
+ if(get('paperSound')==='off'||matchMedia('(prefers-reduced-motion: reduce)').matches)return
+ try{
+  const Context=window.AudioContext||window.webkitAudioContext
+  if(!Context)return
+  paperAudio??=new Context()
+  if(paperAudio.state!=='running')paperAudio.resume().catch(()=>{})
+ }catch{/* Turning a page must also work without audio. */}
+}
+// Short fibres at the edge, a broader swish and a soft landing.
+function playPaper(){
+ const ctx=paperAudio
+ if(!ctx||ctx.state!=='running'||get('paperSound')==='off')return
+ try{
+  const sr=ctx.sampleRate
+  const buffer=ctx.createBuffer(1,Math.ceil(sr*turnDuration/1000),sr)
+  const samples=buffer.getChannelData(0)
+  const pitch=.94+.12*Math.random()
+  const pulse=(t,center,width)=>Math.exp(-((t-center)**2)/(width**2))
+  let low=0,mid=0,high=0,grain=0
+  for(let i=0;i<samples.length;i++){
+   const t=i/samples.length,noise=2*Math.random()-1
+   const soft=pulse(t,.47,.205),edge=pulse(t,.115,.044),fall=pulse(t,.844,.062)
+   if(i%Math.round(sr*.008)===0)grain=.6+.4*Math.random()
+   low+=(noise-low)*.024*pitch
+   mid+=(noise-mid)*(.105+.12*soft)*pitch
+   high+=(noise-high)*.48*pitch
+   samples[i]=(.21*(mid-low)*soft*grain+.13*(high-mid)*(edge+fall+.37*soft)*grain+.48*low*fall)*Math.min(1,t*45,(1-t)*45)
+  }
+  const src=ctx.createBufferSource()
+  src.buffer=buffer;src.connect(ctx.destination)
+  src.onended=()=>src.disconnect()
+  src.start()
+ }catch{/* Sound is optional. */}
+}
+const bindings={Avellana:'#864522',Burdeos:'#79233a',Bosque:'#205c49',Marino:'#214269',Lavanda:'#67518a',Grafito:'#414148'}
+const binding=()=>/^#[0-9a-f]{6}$/i.test(get('binding')||'')?get('binding'):bindings.Avellana
+function paperSettings(){
+ return '<article class="paperSettings"><h2>Mi agenda de papel</h2><label class="check"><input id="paperSound" type="checkbox" '+(get('paperSound')==='off'?'':'checked')+'>Sonido al pasar la hoja</label><div class="bindingLabel"><label for="binding">Color del lomo</label><input id="binding" type="color" value="'+binding()+'"></div><div class="swatches">'+Object.entries(bindings).map(([name,value])=>'<button type="button" aria-label="'+name+'" title="'+name+'" data-act="leather:'+value+'"></button>').join('')+'</div><div class="bindingSample" aria-hidden="true"><span>Mi agenda</span></div></article>'
+}
+function styleBinding(value){
+ document.body.style.setProperty('--binding',value)
+ const input=$('#binding')
+ if(!input)return
+ input.value=value
+ for(const el of document.querySelectorAll('.swatches button')){
+  const hex=el.dataset.act.split(':')[1]
+  el.style.backgroundColor=hex
+  el.setAttribute('aria-pressed',String(hex===value))
+ }
+}
+
 async function flip(n){
  const stage=$('.spread')
  if(!stage||matchMedia('(prefers-reduced-motion: reduce)').matches)return
@@ -307,13 +363,18 @@ async function flip(n){
  if(wide){back.append(under.cloneNode(true));back.querySelector('[id]')?.removeAttribute('id')}
  const shade=document.createElement('div')
  shade.className='turn-shade'
- stage.append(target,back,shade)
+ const floating=document.createElement('div')
+ floating.className='floating-page'
+ floating.append(back)
+ stage.classList.add('turning')
+ stage.append(target,floating,shade)
  const fixed=wide?(backwards?target.children[0]:original[0]):null
  if(fixed)fixed.style.zIndex='2'
  top.style.zIndex='3'
  back.style.left=left+'px'
  back.style.width=w+'px'
- const duration=890
+ const duration=turnDuration,exitDistance=stage.getBoundingClientRect().left+12
+ playPaper()
  await new Promise(resolve=>{
   let start
   function frame(t){
@@ -321,15 +382,17 @@ async function flip(n){
    const raw=Math.min(1,(t-start)/duration)
    const f=backwards?1-raw:raw
    const p=f*f*(3-2*f),bend=Math.sin(p*Math.PI)
-   const x=w*(1-p),slope=.21*w/h*bend
+   const x=w*(1-p),slope=Math.min(.22*w/h,.21,34/w)*bend
+   // On a single page the free edge travels beyond the spine before release.
+   const release=wide?0:Math.max(0,(p-.86)/.14)**2*exitDistance
    const x1=x+slope*h*.55,x2=x-slope*h*.45
    const den=1+slope*slope,a=(1-slope*slope)/den,b=2*slope/den
    top.style.clipPath='polygon(0 0,'+x1+'px 0,'+x2+'px 100%,0 100%)'
    back.style.clipPath='polygon('+x1+'px 0,100% 0,100% 100%,'+x2+'px 100%)'
-   back.style.transform='matrix('+[-a,-b,-b,a,2*x1/den,2*slope*x1/den].join(',')+')'
+   back.style.transform='matrix('+[-a,-b,-b,a,2*x1/den-release,2*slope*x1/den].join(',')+')'
    const angle=90+Math.atan(slope)*180/Math.PI
-   const pos=x1-slope*h/2
-   back.style.background='linear-gradient('+angle+'deg,#947956 '+pos+'px,#f8ebcc '+(pos+9)+'px,#fffef7 '+(pos+25)+'px,#f9f0d7 '+(pos+69)+'px,#e9dbc0)'
+   const pos=w/2+(x1-slope*h/2-w/2)/Math.sqrt(den)
+   back.style.background='linear-gradient('+angle+'deg,#947956 '+pos+'px,#f8ebcc '+(pos+9)+'px,#fffef7 '+(pos+25)+'px,#f9f0d7 '+(pos+69)+'px,#e9dbc0 '+(pos+160)+'px)'
    shade.style.opacity=String(bend)
    shade.style.background='linear-gradient('+angle+'deg,transparent '+(left+pos-10)+'px,#55351742 '+(left+pos)+'px,transparent '+(left+pos+55)+'px)'
    if(raw<1&&stage.isConnected)requestAnimationFrame(frame)
@@ -428,13 +491,14 @@ function inbox(){
 function privateInvite(){return location.origin+location.pathname+(get('family')==='other'?'?family=other':'')+'#invite='+get('pending')}
 function settings(){
  if(previewing())return '<h1>Vista previa</h1><article><h2>'+modes[preview]+'</h2><p>Solo lectura · Calendarios predeterminados</p>'+scopes().map(k=>'<p>'+glyph[k]+' '+labels[k]+'</p>').join('')+button('views','Cambiar vista')+button('view:owner','Volver a mi agenda','main')+'</article>'
- return installPanel()+'<h1>Ajustes</h1><article><h2>'+e(data.name)+'</h2><label>Al abrir<select id="start">'+opt({home:'Resumen de hoy',calendar:'Calendario mensual',book:'Agenda manuscrita',last:'Última vista'},get('start')||'home')+'</select></label>'+(data.role==='reader'&&data.scopes.includes('custody')?'<label>Colores de custodia<select id="family">'+opt({father:'Familia de Mikel',other:'Familia de Miryam'},palette())+'</select></label>':'')+'<h3>Mis calendarios</h3>'+data.scopes.map(k=>'<label class="check"><input type=checkbox data-scope="'+k+'" '+(scopes().includes(k)?'checked':'')+'>'+labels[k]+'</label>').join('')+'</article><article>'+button('push','Activar notificaciones')+button('unpush','Desactivar notificaciones')+(user()?button('widget','Vincular widget Android'):'')+button('unlink','Desvincular teléfono')+'</article><small>Los permisos se gestionan desde el ordenador. Esta agenda requiere Internet.</small>'}
+ return installPanel()+'<h1>Ajustes</h1>'+paperSettings()+'<article><h2>'+e(data.name)+'</h2><label>Al abrir<select id="start">'+opt({home:'Resumen de hoy',calendar:'Calendario mensual',book:'Agenda manuscrita',last:'Última vista'},get('start')||'home')+'</select></label>'+(data.role==='reader'&&data.scopes.includes('custody')?'<label>Colores de custodia<select id="family">'+opt({father:'Familia de Mikel',other:'Familia de Miryam'},palette())+'</select></label>':'')+'<h3>Mis calendarios</h3>'+data.scopes.map(k=>'<label class="check"><input type=checkbox data-scope="'+k+'" '+(scopes().includes(k)?'checked':'')+'>'+labels[k]+'</label>').join('')+'</article><article>'+button('push','Activar notificaciones')+button('unpush','Desactivar notificaciones')+(user()?button('widget','Vincular widget Android'):'')+button('unlink','Desvincular teléfono')+'</article><small>Los permisos se gestionan desde el ordenador. Esta agenda requiere Internet.</small>'}
 function render(){
  const nav={home:['⌂','Hoy'],calendar:['▦','Mes'],book:['✎','Agenda'],inbox:['♡','Avisos'],settings:['⚙','Ajustes']}
  if(!nav[tab])tab='home'
  heading()
  $('nav').innerHTML=Object.entries(nav).map(([k,[i,t]])=>button(k,'<b>'+i+'</b>'+t+(k==='inbox'&&!previewing()&&data.messages.some(m=>m.state==='pendiente')?' •':''),tab===k?'active':'')).join('')
  app.innerHTML=(nowReady&&!previewing()&&tab!=='settings'?installPanel():'')+({calendar,book,home,inbox,settings})[tab]()
+ styleBinding(binding())
  if(!previewing())save('last',tab)
 }
 function openForm(id,heading,content){
@@ -477,6 +541,7 @@ async function notify(on){
 }
 async function act(a){
  const [op,v]=a.split(':')
+ if(op==='leather'&&!previewing()&&Object.values(bindings).includes(v)){save('binding',v);styleBinding(v);return}
  if(op==='views')return viewMenu()
  if(op==='view'){
   if(!administrator()||!Object.hasOwn(modes,v))return
@@ -538,6 +603,7 @@ async function act(a){
    const target=tab==='calendar'?next(day,n):shift(day,n*(matchMedia('(min-width:800px)').matches?2:1))
    if(target<'2020-01-01'||target>'2198-12-31')return
    if(tab==='book'){
+    preparePaper()
     if(!data.days[target]||!data.days[shift(target,1)]){
      const result=await api('read',{from:first(target),to:shift(next(target),30)})
      if(!data)return
@@ -556,8 +622,16 @@ async function act(a){
 function run(fn){if(loading)return;loading=true;Promise.resolve().then(fn).catch(err=>{if(modal.open)alert(err.message);else flash(err.message)}).finally(()=>loading=false)}
 document.addEventListener('submit',ev=>{ev.preventDefault();run(()=>submit(ev.target))})
 document.addEventListener('click',ev=>{const b=ev.target.closest('[data-act]');if(b)run(()=>act(b.dataset.act))})
+document.addEventListener('input',ev=>{
+ if(ev.target.id==='binding'&&!previewing())styleBinding(ev.target.value)
+})
 document.addEventListener('change',ev=>{
  const t=ev.target
+ if(t.id==='binding'&&!previewing()){save('binding',t.value);styleBinding(t.value)}
+ if(t.id==='paperSound'&&!previewing()){
+  save('paperSound',t.checked?'on':'off')
+  if(t.checked)preparePaper()
+ }
  if(t.id==='scope')editFields(t.value)
  if(t.name==='state')modal.querySelector('fieldset').hidden=t.value!=='aceptada'
  if(t.id==='family'){save('family',t.value);flash('Colores guardados')}
