@@ -13,8 +13,27 @@ const hex=a=>Array.from(new Uint8Array(a),x=>x.toString(16).padStart(2,'0')).joi
 let day=today(),token=get('token'),inv=new URLSearchParams(location.hash.slice(1)).get('invite'),data,tab=get('start')||'home',seq=0,install,loading=false
 if(inv&&/^[a-f0-9]{64}$/.test(inv)){if(!token){save('pending',inv);save('family',new URLSearchParams(location.search).get('family')==='other'?'other':'father')};history.replaceState(null,'',location.pathname)}
 if(tab==='last')tab=get('last')||'home'
-let user=()=>['desktop','owner'].includes(data?.role),family=()=>['mother','child'].includes(data?.role)
-const scopes=()=>data.scopes.filter(k=>!(get('hide')||'').split(',').includes(k))
+// The authenticated account never changes. Preview only changes presentation.
+let preview='owner'
+const modes={owner:'Mi vista',mother:'Miryam',paternal:'Familia de Mikel',maternal:'Familia de Miryam',child:'Nerea'}
+const administrator=()=>own&&data?.role==='owner'
+const previewing=()=>administrator()&&preview!=='owner'
+const role=()=>previewing()?(['paternal','maternal'].includes(preview)?'reader':preview):data?.role
+const user=()=>role()==='owner',family=()=>['mother','child'].includes(role())
+const scopes=()=>data.scopes.filter(k=>previewing()?k!=='work':!(get('hide')||'').split(',').includes(k))
+function viewMenu(){
+ if(!administrator())return
+ modal.innerHTML='<h2>Ver la agenda como…</h2><p>Comprueba el mismo día desde las cinco perspectivas.</p><div class="viewChoices">'+Object.entries(modes).map(([v,label])=>'<button data-act="view:'+v+'" aria-pressed="'+(preview===v)+'"><span class="viewDot '+v+'"></span>'+label+'<span>'+(preview===v?'✓':'')+'</span></button>').join('')+'</div><small>Las vistas familiares simulan los permisos iniciales, sin tu calendario laboral. Los ajustes privados y los avisos de cada dispositivo no se muestran.</small>'+button('cancel','Cerrar','main')
+ modal.showModal()
+}
+function heading(){
+ const brand=$('#brand')
+ document.body.classList.toggle('family',!own||previewing())
+ brand.textContent=previewing()?modes[preview]:title
+ $('#views')?.remove()
+ if(!administrator())return
+ brand.insertAdjacentHTML('afterend','<button id="views" data-act="views" aria-haspopup="dialog" aria-label="Cambiar vista" title="Cambiar vista"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M2 12Q12 -3 22 12Q12 27 2 12Z"/><circle cx="12" cy="12" r="3"/></svg>'+(previewing()?'Vista previa':'Vistas')+'</button>')
+}
 const button=(a,t,c='')=>'<button type="button" class="'+c+'" data-act="'+a+'">'+t+'</button>'
 const input=(name,label,value='',type='text')=>'<label>'+label+'<input type="'+type+'" name="'+name+'" value="'+e(value)+'" '+(type==='date'?'min="2020-01-01" max="2198-12-31"':'maxlength="900"')+'></label>'
 const opt=(values,value)=>Object.entries(values).map(([v,n])=>'<option value="'+e(v)+'" '+(v===value?'selected':'')+'>'+e(n)+'</option>').join('')
@@ -114,13 +133,13 @@ async function load(){
  data=result;document.body.classList.add('ready');render()
  }catch(err){
  if(id!==seq)return
- data=null;modal.close();$('nav').innerHTML=''
+ data=null;modal.close();$('#views')?.remove();$('nav').innerHTML=''
  if(err.denied&&inv&&valid(inv)){localStorage.removeItem(prefix+'token');token=null;save('pending',inv);inv=null;connecting=false;return connect()}
  app.innerHTML='<article><h2>Agenda no disponible</h2><p>'+e(err.message)+'</p><p>Comprueba Internet o solicita una nueva invitación si el acceso ha caducado.</p>'+button('reload','Reintentar')+button('unlink','Cambiar vinculación')+'</article>'
  }
 }
-const palette=()=>({owner:'father',mother:'other',child:'both'})[data.role]||(get('family')==='other'?'other':'father')
-const person=v=>v==='father'?(user()?'Conmigo':'Con papá'):v==='other'?(data.role==='mother'?'Conmigo':'Con mamá'):'Por acordar'
+const palette=()=>({owner:'father',mother:'other',child:'both'})[role()]||(previewing()?preview==='maternal'?'other':'father':get('family')==='other'?'other':'father')
+const person=v=>v==='father'?(user()?'Conmigo':'Con papá'):v==='other'?(role()==='mother'?'Conmigo':'Con mamá'):'Por acordar'
 const words=new Intl.ListFormat('es',{type:'conjunction'})
 const cap=s=>s.charAt(0).toUpperCase()+s.slice(1)
 const end=s=>/[.!?]$/.test(s)?s:s+'.'
@@ -131,7 +150,7 @@ function hour(t){
  return (h%12===1?'la ':'las ')+names[h%12]+({0:'',15:' y cuarto',30:' y media',45:' y cuarenta y cinco'})[m]+(h<6?' de la madrugada':h<12?' de la mañana':h<13?' del mediodía':h<21?' de la tarde':' de la noche')
 }
 function custodyText(o){
- const child=data.role==='child',mom=data.role==='mother',parent=user()
+ const child=role()==='child',mom=role()==='mother',parent=user()
  const who=parent?'contigo':'con papá',lines=[]
  if(o.status==='pending')return 'Todavía falta acordar con quién estará Nerea este día.'.replace('estará Nerea',child?'estarás':'estará Nerea')
  if(o.status==='other')lines.push(child?'Pasas el día con mamá.':mom?'Nerea estará contigo.':'Nerea estará con mamá.')
@@ -153,7 +172,7 @@ function custodyText(o){
 function describe(k,o,d){
  if(!o)return ''
  if(k==='custody')return custodyText(o)
- const child=data.role==='child'
+ const child=role()==='child'
  const when=(d===today()?'Hoy, '+format(d,{weekday:'long'})+', ':'El '+format(d,{weekday:'long'})+' ')
  if(k==='school'){
   const school={'Día lectivo':child?'tienes clase.':'Nerea tiene clase.','Sin clase':child?'no tienes clase.':'Nerea no tiene clase.','Vacaciones escolares':'hay vacaciones escolares.'}
@@ -168,7 +187,7 @@ function describe(k,o,d){
   const match=detail.join(' ').match(/(?:de|desde)\s+(\d\d?:\d\d)\s+(?:a|hasta)\s+(\d\d?:\d\d)/i)
   const place=detail.join(' ').replace(match?.[0]||'','').replace(/\(\d+ horas?\)/,'').trim()
   activity=activity.trim().replace(/^matematicas$/i,'Matemáticas')
-  const where=place.replace(/^(?:en )?casa de /i,'en casa de ').replace(/^en casa de Mikel$/i,user()?'en tu casa':'en casa de Mikel').replace(/^en casa de Miryam$/i,data.role==='mother'?'en tu casa':'en casa de Miryam')
+  const where=place.replace(/^(?:en )?casa de /i,'en casa de ').replace(/^en casa de Mikel$/i,user()?'en tu casa':'en casa de Mikel').replace(/^en casa de Miryam$/i,role()==='mother'?'en tu casa':'en casa de Miryam')
   return end((child?'Tienes ':'Nerea tiene ')+activity+(match?' desde '+hour(match[1])+' hasta '+hour(match[2]):'')+(where?(/^en /i.test(where)?' ':' · ')+where:''))
  }).join('\n')
  if(k==='work'){
@@ -196,12 +215,12 @@ function notes(d){
  return scopes().map(k=>{const s=describe(k,info[k],d);return s?'<div class="note '+k+'"><i>'+glyph[k]+'</i><div><small>'+labels[k]+'</small><b>'+e(s)+'</b></div></div>':''}).join('')||'<p>Sin anotaciones visibles.</p>'
 }
 function picker(){return '<div class="picker">'+button('prev','‹')+'<input aria-label="Fecha" type="date" min="2020-01-01" max="2198-12-31" id="day" value="'+day+'">'+button('now','Hoy')+button('next','›')+'</div>'}
-function controls(){return data.days[day]?(user()?button('edit','✎ Editar día','main'):family()?button('new','Informar o pedir un cambio','main'):''):''}
+function controls(compact=false){return data.days[day]?(user()?button('edit','✎ Editar día','main'):family()?button('new',compact?'Comunicar':'Informar o pedir un cambio','main'):''):''}
 function home(){
  const days=Object.keys(data.days).sort().filter(d=>d>day),now=data.days[day]?.custody
  const change=scopes().includes('custody')&&now&&days.find(d=>data.days[d].custody?.status!==now.status)
  let events=days.filter(d=>['birthday','extra'].some(k=>scopes().includes(k)&&data.days[d][k])).slice(0,4)
- return '<section class="hero"><small>'+e(data.name)+' · '+format(day,{year:'numeric'})+'</small><h1>'+format(day)+'</h1><div class="sun">☀</div>'+button('calendar','Ver calendario →')+'</section><article>'+notes(day)+controls()+'</article>'+
+ return '<section class="hero"><small>'+e(previewing()?modes[preview]:data.name)+' · '+format(day,{year:'numeric'})+'</small><h1>'+format(day)+'</h1><div class="sun">☀</div>'+button('calendar','Ver calendario →')+'</section><article>'+notes(day)+controls()+'</article>'+
  (change?'<article><small>Próximo cambio</small>'+button('day:'+change,format(change)+' · '+person(data.days[change].custody.status))+'</article>':'')+
  (events.length?'<article><h2>Próximos planes</h2>'+events.map(d=>button('day:'+d,'<small>'+format(d)+'</small>'+e(['birthday','extra'].map(k=>scopes().includes(k)&&data.days[d][k]).filter(Boolean).join(' · ')),'row')).join('')+'</article>':'')
 }
@@ -258,11 +277,13 @@ function calendar(){
  return html+'</div>'+legend()+'</article><article><h2>'+format(day)+'</h2>'+notes(day)+controls()+'</article>'
 }
 function leaf(d,right=false){
- return '<div class="leaf'+(right?' right':'')+'"><h1>'+format(d)+'</h1><div class="writing">'+notes(d)+'</div></div>'
+ const date='<label>Elegir fecha<input aria-label="Elegir fecha" type="date" min="2020-01-01" max="2198-12-31" id="day" value="'+d+'"></label>'
+ const bar=right?'<span class="folioYear">'+d.slice(0,4)+'</span>'+button('day:'+d,'Abrir día →'):date+button('now','Hoy')+controls(true)
+ const foot=right?button('next','Siguiente ›'):button('prev','‹ Anterior')+button('next','Siguiente ›')
+ return '<div class="leaf'+(right?' right':'')+'"><div class="bookbar">'+bar+'</div><h1>'+format(d)+(right?'':'<small>'+d.slice(0,4)+'</small>')+'</h1><div class="writing">'+notes(d)+'</div><div class="pageTurn">'+foot+'</div></div>'
 }
 function book(){
- const bar='<div class="bookbar"><label><span>'+day.slice(0,4)+' <sup>⌄</sup></span><input aria-label="Elegir fecha" type="date" min="2020-01-01" max="2198-12-31" id="day" value="'+day+'"></label>'+button('now','Hoy')+controls()+'</div>'
- return '<section class="cover">'+bar+'<div class="spread">'+leaf(day)+leaf(shift(day,1),true)+'</div><div class="pageTurn">'+button('prev','‹ Anterior')+button('next','Siguiente ›')+'</div></section>'
+ return '<section class="cover"><div class="spread">'+leaf(day)+leaf(shift(day,1),true)+'</div></section>'
 }
 // Move the crease from the lower outer corner. The back is reflected
 // across it, revealing the next page continuously, including on reverse.
@@ -276,13 +297,14 @@ async function flip(n){
  const target=document.createElement('div')
  target.className='turn-target'
  target.innerHTML=leaf(day)+leaf(shift(day,1),true)
- target.inert=true
+ target.inert=true;target.querySelector('[id]')?.removeAttribute('id')
  const original=stage.querySelectorAll('.leaf')
  const top=backwards?target.children[wide?1:0]:original[wide?1:0]
  const under=backwards?original[0]:target.children[0]
  const back=document.createElement('div')
  back.className='turn-back'
- if(wide)back.append(under.cloneNode(true))
+ back.inert=true
+ if(wide){back.append(under.cloneNode(true));back.querySelector('[id]')?.removeAttribute('id')}
  const shade=document.createElement('div')
  shade.className='turn-shade'
  stage.append(target,back,shade)
@@ -291,7 +313,7 @@ async function flip(n){
  top.style.zIndex='3'
  back.style.left=left+'px'
  back.style.width=w+'px'
- const duration=820
+ const duration=890
  await new Promise(resolve=>{
   let start
   function frame(t){
@@ -299,7 +321,7 @@ async function flip(n){
    const raw=Math.min(1,(t-start)/duration)
    const f=backwards?1-raw:raw
    const p=f*f*(3-2*f),bend=Math.sin(p*Math.PI)
-   const x=w*(1-p),slope=.16*w/h*bend
+   const x=w*(1-p),slope=.21*w/h*bend
    const x1=x+slope*h*.55,x2=x-slope*h*.45
    const den=1+slope*slope,a=(1-slope*slope)/den,b=2*slope/den
    top.style.clipPath='polygon(0 0,'+x1+'px 0,'+x2+'px 100%,0 100%)'
@@ -307,7 +329,7 @@ async function flip(n){
    back.style.transform='matrix('+[-a,-b,-b,a,2*x1/den,2*slope*x1/den].join(',')+')'
    const angle=90+Math.atan(slope)*180/Math.PI
    const pos=x1-slope*h/2
-   back.style.background='linear-gradient('+angle+'deg,#a18563 '+pos+'px,#fffbed '+(pos+18)+'px,#f1e6ce '+(pos+53)+'px,#e6d9be)'
+   back.style.background='linear-gradient('+angle+'deg,#947956 '+pos+'px,#f8ebcc '+(pos+9)+'px,#fffef7 '+(pos+25)+'px,#f9f0d7 '+(pos+69)+'px,#e9dbc0)'
    shade.style.opacity=String(bend)
    shade.style.background='linear-gradient('+angle+'deg,transparent '+(left+pos-10)+'px,#55351742 '+(left+pos)+'px,transparent '+(left+pos+55)+'px)'
    if(raw<1&&stage.isConnected)requestAnimationFrame(frame)
@@ -331,9 +353,9 @@ async function annual(){
  const write=(s,x,y,sz,colour='#173b40',align='center',weight=600)=>{
   c.fillStyle=colour;c.font=weight+' '+sz+'px Arial, sans-serif';c.textAlign=align;c.textBaseline='middle';c.fillText(s,x,y)
  }
- const show=visible.includes('custody'),brand=own?'#145752':'#733858'
+ const show=visible.includes('custody'),brand=own&&!previewing()?'#145752':'#733858'
  box(0,0,2970,2100,'#ffffff')
- write(title,70,72,61,brand,'left',700)
+ write(previewing()?'Los días de Nerea':title,70,72,61,brand,'left',700)
  write('Calendario familiar  /  '+year,2900,72,49,brand,'right')
  const events={school:['C','Día escolar especial o sin clase','#22559b'],work:['T','Anotación laboral','#674494'],birthday:['★','Cumpleaños','#9c5412'],extra:['E','Extraescolar','#a33956']}
  for(let m=0;m<12;m++){
@@ -399,18 +421,21 @@ function pdfSheet(jpeg){
 }
 
 function inbox(){
+ if(previewing())return '<h1>Avisos</h1><article>Los mensajes privados no se incluyen en la vista previa.</article>'+button('views','Cambiar vista','main')
  return '<h1>Avisos</h1>'+(family()?button('new','Nuevo mensaje','main'):'')+data.messages.map(m=>'<article><small>'+e(m.name)+' · '+e(m.state)+'</small><h2>'+format(m.day)+(m.last_day!==m.day?' — '+format(m.last_day):'')+'</h2><p>'+e(m.body)+'</p>'+e(m.reply)+(user()&&m.state==='pendiente'?button('reply:'+m.id,'Responder'):'')+'</article>').join('')+
  data.alerts.map(x=>'<article><small>'+new Date(x.at).toLocaleString('es-ES')+'</small><p>'+e(x.body)+'</p></article>').join('')+(!data.messages.length&&!data.alerts.length?'<article>Sin avisos pendientes.</article>':'')
 }
 function privateInvite(){return location.origin+location.pathname+(get('family')==='other'?'?family=other':'')+'#invite='+get('pending')}
-function settings(){return installPanel()+'<h1>Ajustes</h1><article><h2>'+e(data.name)+'</h2><label>Al abrir<select id="start">'+opt({home:'Resumen de hoy',calendar:'Calendario mensual',book:'Agenda manuscrita',last:'Última vista'},get('start')||'home')+'</select></label>'+(data.role==='reader'&&data.scopes.includes('custody')?'<label>Colores de custodia<select id="family">'+opt({father:'Familia de Mikel',other:'Familia de Miryam'},palette())+'</select></label>':'')+'<h3>Mis calendarios</h3>'+data.scopes.map(k=>'<label class="check"><input type=checkbox data-scope="'+k+'" '+(scopes().includes(k)?'checked':'')+'>'+labels[k]+'</label>').join('')+'</article><article>'+button('push','Activar notificaciones')+button('unpush','Desactivar notificaciones')+(user()?button('widget','Vincular widget Android'):'')+button('unlink','Desvincular teléfono')+'</article><small>Los permisos se gestionan desde el ordenador. Esta agenda requiere Internet.</small>'}
+function settings(){
+ if(previewing())return '<h1>Vista previa</h1><article><h2>'+modes[preview]+'</h2><p>Solo lectura · Calendarios predeterminados</p>'+scopes().map(k=>'<p>'+glyph[k]+' '+labels[k]+'</p>').join('')+button('views','Cambiar vista')+button('view:owner','Volver a mi agenda','main')+'</article>'
+ return installPanel()+'<h1>Ajustes</h1><article><h2>'+e(data.name)+'</h2><label>Al abrir<select id="start">'+opt({home:'Resumen de hoy',calendar:'Calendario mensual',book:'Agenda manuscrita',last:'Última vista'},get('start')||'home')+'</select></label>'+(data.role==='reader'&&data.scopes.includes('custody')?'<label>Colores de custodia<select id="family">'+opt({father:'Familia de Mikel',other:'Familia de Miryam'},palette())+'</select></label>':'')+'<h3>Mis calendarios</h3>'+data.scopes.map(k=>'<label class="check"><input type=checkbox data-scope="'+k+'" '+(scopes().includes(k)?'checked':'')+'>'+labels[k]+'</label>').join('')+'</article><article>'+button('push','Activar notificaciones')+button('unpush','Desactivar notificaciones')+(user()?button('widget','Vincular widget Android'):'')+button('unlink','Desvincular teléfono')+'</article><small>Los permisos se gestionan desde el ordenador. Esta agenda requiere Internet.</small>'}
 function render(){
  const nav={home:['⌂','Hoy'],calendar:['▦','Mes'],book:['✎','Agenda'],inbox:['♡','Avisos'],settings:['⚙','Ajustes']}
  if(!nav[tab])tab='home'
- $('#brand').textContent=title
- $('nav').innerHTML=Object.entries(nav).map(([k,[i,t]])=>button(k,'<b>'+i+'</b>'+t+(k==='inbox'&&data.messages.some(m=>m.state==='pendiente')?' •':''),tab===k?'active':'')).join('')
- app.innerHTML=(nowReady&&tab!=='settings'?installPanel():'')+({calendar,book,home,inbox,settings})[tab]()
- save('last',tab)
+ heading()
+ $('nav').innerHTML=Object.entries(nav).map(([k,[i,t]])=>button(k,'<b>'+i+'</b>'+t+(k==='inbox'&&!previewing()&&data.messages.some(m=>m.state==='pendiente')?' •':''),tab===k?'active':'')).join('')
+ app.innerHTML=(nowReady&&!previewing()&&tab!=='settings'?installPanel():'')+({calendar,book,home,inbox,settings})[tab]()
+ if(!previewing())save('last',tab)
 }
 function openForm(id,heading,content){
  modal.innerHTML='<form id="'+id+'"><h2>'+heading+'</h2>'+content+'<div class="ends">'+button('cancel','Cancelar')+'<button class="main">Confirmar</button></div></form>'
@@ -428,6 +453,7 @@ function reply(id){
  openForm('decide','Responder a la solicitud','<p>'+e(m.body)+'</p><p>'+m.day+' — '+m.last_day+'</p><input type=hidden name=id value="'+m.id+'"><label>Decisión<select name=state>'+opt({rechazada:'Rechazar',alternativa:'Proponer alternativa',aceptada:'Aceptar y modificar custodia'},'alternativa')+'</select></label><label>Respuesta<textarea name=reply maxlength=900></textarea></label><fieldset hidden><legend>Nuevo reparto para todo el intervalo</legend>'+custodyFields()+'</fieldset>')
 }
 async function submit(form){
+ if(previewing())return
  let d=Object.fromEntries(new FormData(form)),op=form.id
  if(op==='claim')return acceptLink(d.invite)
  {
@@ -451,6 +477,14 @@ async function notify(on){
 }
 async function act(a){
  const [op,v]=a.split(':')
+ if(op==='views')return viewMenu()
+ if(op==='view'){
+  if(!administrator()||!Object.hasOwn(modes,v))return
+  preview=v;modal.close();render();return
+ }
+ if(previewing()&&!['cancel','calendar','home','inbox','settings','book','prev','next','now','pick','day','annual','print','reload'].includes(op)){
+  flash('Vista previa de solo lectura. Vuelve a «Mi vista» para hacer cambios.');return
+ }
  if(['home','calendar','book','inbox','settings'].includes(op)){nowReady=false;$('#notice').textContent=''}
  if(op==='copyOriginal'){
   try{await navigator.clipboard.writeText(privateInvite());flash('Enlace copiado. Ábrelo en tu navegador habitual.')}catch{flash('Abre el enlace original desde el mensaje o el QR.')}
@@ -536,7 +570,7 @@ app.ontouchstart=ev=>{x=ev.touches[0].clientX;y=ev.touches[0].clientY}
 app.ontouchend=ev=>{const dx=ev.changedTouches[0].clientX-x;if(['book','calendar'].includes(tab)&&data&&Math.abs(dx)>65&&Math.abs(dx)>Math.abs(ev.changedTouches[0].clientY-y)*1.4)run(()=>act(dx<0?'next':'prev'))}
 addEventListener('beforeinstallprompt',ev=>{ev.preventDefault();install=ev;syncInstall()})
 addEventListener('appinstalled',()=>{installed=true;syncInstall()})
-addEventListener('offline',()=>{if(token){seq++;data=null;modal.close();app.innerHTML='<article>Sin conexión. La agenda necesita Internet.</article>';$('nav').innerHTML=''}})
+addEventListener('offline',()=>{if(token){seq++;data=null;modal.close();$('#views')?.remove();app.innerHTML='<article>Sin conexión. La agenda necesita Internet.</article>';$('nav').innerHTML=''}})
 addEventListener('online',()=>{if(!connecting)load()})
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&!modal.open&&!loading&&!connecting&&token)load()})
 if('serviceWorker'in navigator)navigator.serviceWorker.register('./sw.js').catch(()=>{})

@@ -41,19 +41,46 @@ body:has(.bookbar) header img{width:30px}
 body:has(.bookbar) main{flex:1;min-height:0;width:100%;padding:6px clamp(4px,1.6vw,15px) 5px;display:flex;flex-direction:column}
 body:has(.bookbar) nav{position:relative;flex:none;padding-block:3px calc(4px + env(safe-area-inset-bottom))}
 body:has(.bookbar) .install{display:none}
-.cover{flex:1;display:grid;grid-template-rows:auto minmax(0,1fr) auto;min-height:0;padding:6px;background:linear-gradient(100deg,#754225,#ac6943,#63381d);border-radius:13px;overflow:hidden}
-.bookbar,.pageTurn{display:flex;align-items:center;background:linear-gradient(90deg,#ebdec6,#fffbed 5%,#fffdf3 95%,#ebdec6);padding:0 12px;color:#79462a;gap:12px}
-.bookbar{border-radius:6px 6px 0 0;border-bottom:1px dashed #b780524a}
-.pageTurn{border-radius:0 0 6px 6px;justify-content:space-between;border-top:1px solid #ba987551;box-shadow:0 3px 0 #c6b397}
-.cover :is(.bookbar,.pageTurn) button,.bookbar label{position:relative;display:inline-flex;align-items:center;justify-content:center;min-height:39px;padding:0 3px;font:700 21px/1 Ink;background:none;color:inherit;width:auto;margin:0;border-radius:0;text-decoration:underline;text-decoration-color:#98533255;text-underline-offset:4px;text-decoration-style:dotted}
-.bookbar button.main{margin-left:auto;font-size:19px}
+.cover{
+ flex:1;display:grid;grid-template-rows:minmax(0,1fr);grid-template-columns:minmax(0,1fr);
+ position:relative;isolation:isolate;min-height:0;padding:10px 12px 12px 21px;overflow:hidden;
+ border:1px solid #48230f;border-radius:12px 18px 18px 12px;
+ background:
+ linear-gradient(90deg,#371b10,#9e5e37 4px,#834727 8px,#45220f 13px,#bd8152 15px,transparent 19px,transparent calc(100% - 5px),#b77542 calc(100% - 3px),#482210),
+ repeating-radial-gradient(ellipse at 30% 50%,#ffd1a018 0 1px,#39160a12 1px 2px,transparent 2px 4px) 0 0/7px 5px,
+ repeating-linear-gradient(117deg,#51210824 0 1px,transparent 1px 4px),
+ linear-gradient(165deg,#9d5a30,#693418 44%,#9f562d 83%,#663719);
+ box-shadow:inset 0 2px 2px #ffd29980,inset 0 -3px 4px #391c10aa,0 3px 6px #391c1044
+}
+.cover::before{content:'';position:absolute;inset:4px 5px 5px 16px;border:1px dashed #e2a56bba;border-radius:5px 13px 13px 5px;pointer-events:none}
+.spread,.turn-target{display:flex;position:relative;min-height:0;overflow:hidden}
+.spread{background:#e5d6b7;border-radius:3px 8px 8px 3px;box-shadow:1px 1px 0 #b6a384,2px 2px 0 #fff8df,3px 3px 0 #b9a98b,4px 4px 0 #f7e9c7,5px 5px 4px #301706bc,-3px 0 4px #3b190f99}
+.cover .leaf{display:flex;flex-direction:column;min-height:0;padding:0 10px 0 14px;border-radius:0;box-shadow:none;background:linear-gradient(90deg,#d2b998,#f4e9d1 2%,#fffbed 7%,#fffdf3 94%,#fcf5e1 99%,#e0d1b3)}
+.bookbar,.pageTurn{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:center;color:#774326;flex:none}
+.bookbar{border-bottom:1px dashed #b7805266}
+.pageTurn{display:flex;justify-content:space-between;border-top:1px solid #ba987551}
+.cover :is(.bookbar,.pageTurn) button,.bookbar label,.folioYear{position:relative;display:inline-flex;align-items:center;justify-content:center;justify-self:start;min-height:39px;padding:0 2px;font:700 clamp(17px,5vw,21px)/1 Ink;background:none;color:inherit;width:auto;margin:0;border-radius:0;text-decoration:underline;text-decoration-color:#98533255;text-underline-offset:4px;text-decoration-style:dotted;white-space:nowrap}
+.cover .bookbar button.main,.cover .bookbar button[data-act^="day:"]{grid-column:3;justify-self:end}
+.cover .bookbar button[data-act=now]{grid-column:2;justify-self:center}
+.cover .bookbar button[data-act=now]{padding-inline:7px}
 .bookbar label:focus-within{outline:2px solid currentColor}
 .bookbar input{position:absolute;inset:0;width:100%;height:100%;opacity:0;margin:0;min-height:0;padding:0}
 .bookbar input::-webkit-calendar-picker-indicator{position:absolute;inset:0;width:100%;height:100%;padding:0;margin:0}
+.folioYear{text-decoration:none}
 .pageTurn button{font-size:23px}
-.spread,.turn-target{display:flex;position:relative;min-height:0;overflow:hidden}
-.cover .leaf{display:flex;flex-direction:column;min-height:0;padding:5px 13px 0;border-radius:0;box-shadow:none;background:linear-gradient(90deg,#ebdec6,#fffbed 5%,#fffdf3 95%,#ebdec6)}
-.cover .leaf h1{font-size:clamp(29px,8.5vw,39px);padding-bottom:6px;margin:0 0 2px}
+@media(min-width:800px){
+ .cover{padding:12px 15px 15px;border-radius:17px}
+ .cover:before{left:5px;border-radius:12px}
+ .cover:after{content:'';position:absolute;inset:0 auto 0 50%;width:40px;transform:translateX(-50%);background:linear-gradient(90deg,transparent,#bc774650,#391a0be6 47%,#301507,#95542e 62%,transparent);z-index:-1}
+ .cover .leaf{padding:0 22px 0 14px;background:linear-gradient(90deg,#ede2c6,#fffdf3 3%,#fffbed 88%,#f2e7cb 95%,#c2a883 99%,#967956)}
+ .cover .leaf.right{padding:0 14px 0 22px;background:linear-gradient(90deg,#876540,#c3a781 1%,#f3e8cd 5%,#fffbed 12%,#fffdf3 97%,#ede2c6)}
+ .leaf:not(.right) .pageTurn button[data-act=next]{display:none}
+ .right .pageTurn{justify-content:flex-end}
+ .spread{border-radius:8px;box-shadow:0 1px #b6a384,0 3px #fff8df,0 4px #b9a98b,0 5px #f7e9c7,0 5px 7px #301706bc}
+}
+
+.cover .leaf h1{display:flex;align-items:baseline;gap:6px;justify-content:space-between;font-size:clamp(27px,7.8vw,39px);padding-bottom:6px;margin:0 0 2px}
+.cover .leaf h1 small{color:#92674f;font:500 18px Ink}
 .writing{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;background:repeating-linear-gradient(transparent 0 28px,#84aeb740 28px 29px);scrollbar-width:thin}
 .turn-target,.turn-back,.turn-shade{position:absolute;inset:0;pointer-events:none}
 .turn-target{overflow:visible}
@@ -68,7 +95,22 @@ body:has(.bookbar) .install{display:none}
 .shareText{font-weight:650;font-size:13px;text-align:center;color:var(--brand);margin:0 0 8px}
 .month .picker{margin:5px 0 7px}
 .month .grid button{min-height:clamp(41px,6.35dvh,53px)}
-.bookbar sup{vertical-align:3px;font:14px system-ui}
+header:has(#views){gap:7px;padding-inline:3vw}
+header:has(#views) #brand{font-size:clamp(19px,6.1vw,26px);min-width:0;line-height:1.04}
+header #views{display:inline-flex;align-items:center;gap:4px;border:1px solid #ffffff59;background:#ffffff14;border-radius:22px;padding:5px 9px;min-height:34px;font:600 12px system-ui}
+.family #views{background:#ffe5af;color:#65324a}
+.viewChoices{display:grid;gap:6px;margin:12px 0}
+.viewChoices button{display:grid;grid-template-columns:20px auto 16px;align-items:center;gap:12px;text-align:left;background:#faf6ef;border:1px solid #e4d8c8}
+.viewChoices button[aria-pressed=true]{background:var(--light);border-color:var(--brand)}
+.viewDot{height:20px;width:20px;border-radius:50%;border:1px solid #76553444;background:linear-gradient(135deg,#82cba6 50%,white 50%)}
+.viewDot.maternal,.viewDot.mother{background:linear-gradient(135deg,white 50%,#ffc48d 50%)}
+.viewDot.child{background:linear-gradient(135deg,#82cba6 50%,#ffc48d 50%)}
+@media(max-height:500px){
+ body:has(.bookbar) header:has(#views){display:flex;padding-block:0}
+ body:has(.bookbar) header:has(#views) :is(button,img){min-height:30px;height:30px;padding-block:0}
+ body:has(.bookbar) header:has(#views) #brand{font-size:20px}
+ body:has(.bookbar) .cover :is(.bookbar,.pageTurn) :is(label,button,span){min-height:31px}
+}
 @media(max-height:500px){
  body:has(.bookbar) header{display:none}
  body:has(.bookbar) nav b{display:inline;font-size:17px;margin-right:5px}
