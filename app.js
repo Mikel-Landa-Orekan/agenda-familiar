@@ -280,11 +280,19 @@ function calendar(){
  }
  return html+'</div>'+legend()+'</article><article><h2>'+format(day)+'</h2>'+notes(day)+controls()+'</article>'
 }
+const landscape=matchMedia('(orientation: landscape)')
+function twoPages(d=day){return landscape.matches&&d<'2198-12-31'}
+function pages(d){
+ return leaf(d)+(twoPages(d)?leaf(shift(d,1),true):'')
+}
+landscape.addEventListener('change',()=>{
+ if(data&&tab==='book'&&!studio.closed()&&!$('.turning'))render()
+})
 function leaf(d,right=false){
  const date='<label>Elegir fecha<input aria-label="Elegir fecha" type="date" min="2020-01-01" max="2198-12-31" id="day" value="'+d+'"></label>'
  const bar=right?'<span class="folioYear">'+d.slice(0,4)+'</span>'+button('day:'+d,'Abrir día →'):date+button('now','Hoy')+controls(true)
- const foot=right?button('next','Siguiente ›'):button('prev','‹ Anterior')+studio.close()+button('next','Siguiente ›')
- return '<div class="leaf'+(right?' right':'')+'"><div class="watermark"></div><div class="artwork"></div><div class="bookbar">'+bar+'</div><h1>'+format(d)+studio.tools()+(right?'':'<small>'+d.slice(0,4)+'</small>')+'</h1><div class="writing">'+notes(d)+'</div><div class="pageTurn">'+foot+'</div></div>'
+ const foot=right?button('next','Siguiente ›'):button('prev','‹ Anterior')+studio.close()+(twoPages(d)?'':button('next','Siguiente ›'))
+ return '<div data-date="'+d+'" class="leaf'+(right?' right':'')+'"><div class="watermark"></div><div class="artwork"></div><div class="bookbar">'+bar+'</div><h1>'+format(d)+studio.tools(d,right)+(right?'':'<small>'+d.slice(0,4)+'</small>')+'</h1><div class="writing">'+notes(d)+'</div><div class="pageTurn">'+foot+'</div></div>'
 }
 function book(){
  return studio.bookView()
@@ -349,13 +357,14 @@ function styleBinding(value){
 async function flip(n){
  const stage=$('.spread')
  if(!stage||matchMedia('(prefers-reduced-motion: reduce)').matches)return
- const wide=false
+ const wide=twoPages()&&stage.querySelectorAll(".leaf").length===2
+ if(!wide&&landscape.matches)return
  const w=stage.clientWidth/(wide?2:1),h=stage.clientHeight
  if(!w||!h)return
  const left=wide?w:0,backwards=n<0
  const target=document.createElement('div')
  target.className='turn-target'
- target.innerHTML=leaf(day);studio.decorate(target.firstChild,day)
+ target.innerHTML=pages(day);studio.paintPages(target)
  target.inert=true;target.querySelector('[id]')?.removeAttribute('id')
  const original=stage.querySelectorAll('.leaf')
  const top=backwards?target.children[wide?1:0]:original[wide?1:0]
@@ -398,7 +407,7 @@ async function flip(n){
    back.style.background='linear-gradient('+angle+'deg,#947956 '+pos+'px,#f8ebcc '+(pos+9)+'px,#fffef7 '+(pos+25)+'px,#f9f0d7 '+(pos+69)+'px,#e9dbc0 '+(pos+160)+'px)'
    shade.style.opacity=String(bend)
    shade.style.background='linear-gradient('+angle+'deg,transparent '+(left+pos-10)+'px,#55351742 '+(left+pos)+'px,transparent '+(left+pos+55)+'px)'
-   if(raw<1&&stage.isConnected)requestAnimationFrame(frame)
+   if(raw<1&&stage.isConnected&&landscape.matches===wide)requestAnimationFrame(frame)
    else resolve()
   }
   requestAnimationFrame(frame)
@@ -603,7 +612,9 @@ async function act(a){
  if(op==='now')day=today()
  if(op==='next'||op==='prev'){
    const n=op==='next'?1:-1
-   const target=tab==='calendar'?next(day,n):shift(day,n)
+   const step=tab==='book'&&landscape.matches?2:1
+   let target=tab==='calendar'?next(day,n):shift(day,n*step)
+   if(step===2&&target<'2020-01-01'&&day>'2020-01-01')target='2020-01-01'
    if(target<'2020-01-01'||target>'2198-12-31')return
    if(tab==='book'){
     preparePaper()

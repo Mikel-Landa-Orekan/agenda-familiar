@@ -95,9 +95,17 @@ function face(){
  const s=style()
  return `<div class="front"><div class="bookbar">${btn('open','Abrir agenda ›')}</div><div class="emboss"><small>✦ &nbsp; ${yr()} &nbsp; ✦</small><strong>${e(s.title)}</strong><span>${e(s.subtitle)}</span></div><div class="artwork"></div>${previewing()?'':btn('edit','✎ Diseñar tapa')}</div>`
 }
+let editRight=false
+function paintPages(root){
+ for(const page of root.querySelectorAll('.leaf')){
+  const d=page.dataset.date
+  decorate(page,d)
+  if(editing&&d!==day)page.inert=true
+ }
+}
 function bookView(){
  const s=style()
- return `<section class="cover ${closed?'shut':'opened'}" data-hide="${+s.material}" data-trim="${+s.trim}">${closed?face():`<div class="gutter"></div><div class="spread">${leaf(day)}</div>`}</section>${editing?toolbar():''}`
+ return `<section class="cover ${closed?'shut':'opened'}" data-hide="${+s.material}" data-trim="${+s.trim}">${closed?face():`<div class="gutter"></div><div class="spread">${pages(editRight&&landscape.matches?shift(day,-1):day)}</div>`}</section>${editing?toolbar():''}`
 }
 function toolbar(){
  return `<div class="artbar">${btn('gallery','🌟 Pegatinas')}${btn('photo','📷 Foto')}${btn('text','Aa Nota')}${btn('pen','✎ Dibujo')}${btn('design',closed?'Tapa':'Papel')}${btn('layers','Capas')}${btn('undo','↶')}${btn('cancel','Cancelar')}${btn('save','Guardar ✓')}</div>`
@@ -111,7 +119,7 @@ function mount(){
  cover.style.setProperty('--paper',color(s.paper,'#fffdf3'))
  cover.classList.toggle('editing',editing);cover.classList.toggle('sketch',!!pen)
  const root=cover.querySelector('.front,.leaf')
- decorate(root,day,closed)
+ if(closed)decorate(root,day,true);else paintPages(cover)
  if(closed)root.querySelector('.emboss').style.fontFamily=fonts[s.font]||'Ink'
  if(editing){
   const bar=$('.artbar')
@@ -215,21 +223,25 @@ async function action(a){
  if(op==='exit')return repaint()
  if(op==='bookmarks')return panel('Mis marcapáginas',(db.marks||[]).map(d=>btn('goto:'+d,e(d))).join('')||'Pulsa la estrella al lado de Decorar para guardar una fecha.')
  if(op==='mark'){
+  const date=v||day
   const marks=db.marks||[]
-  await commit({...db,marks:marks.includes(day)?marks.filter(d=>d!==day):[day,...marks].sort()});render();return
+  await commit({...db,marks:marks.includes(date)?marks.filter(d=>d!==date):[date,...marks].sort()});render();return
  }
  if(op==='open'||op==='close'){
   preparePaper();playPaper()
   const turning=op==='close'
   const under=turning?$('.spread').cloneNode(true):document.createElement('div')
-  if(turning){closed=true;render()}else{under.className='spread';under.innerHTML=leaf(day);decorate(under.firstChild,day)}
+  if(turning){closed=true;render()}else{under.className='spread';under.innerHTML=pages(day);paintPages(under)}
   under.inert=true;under.querySelectorAll('[id]').forEach(x=>x.removeAttribute('id'))
   Object.assign(under.style,{position:'absolute',inset:'10px 12px 12px 23px',zIndex:'-1'})
   $('.shut').prepend(under)
   try{if(!matchMedia('(prefers-reduced-motion: reduce)').matches)await $('.front').animate([{transform:'perspective(1300px) rotateY(-98deg)'},{transform:'perspective(1300px) rotateY(0deg)'}],{duration:880,direction:turning?'normal':'reverse',easing:'ease-in-out'}).finished}finally{under.remove();if(!turning){closed=false;render()}}
   return
  }
- if(op==='page'||op==='cover'||op==='edit'){closed=op==='cover'||(op==='edit'&&closed);tab='book';nowReady=false;initialize();render();if(op!=='edit'){snapshot();design()}return}
+ if(op==='page'||op==='cover'||op==='edit'){
+  editRight=op==='edit'&&v==='right'
+  if(editRight)day=shift(day,1)
+  closed=op==='cover'||(op==='edit'&&closed);tab='book';nowReady=false;initialize();render();if(op!=='edit'){snapshot();design()}return}
  if(op==='album')return album()
  if(op==='printArt')return window.print()
  if(op==='goto'){modal.close();tab='book';closed=false;day=v;return load()}
@@ -265,7 +277,8 @@ async function action(a){
    saving=true;document.body.inert=true
    try{await commit(draft)}finally{saving=false;document.body.inert=false}
   }else if(undo.length&&!confirm('¿Descartar los cambios?'))return
-  editing=false;draft=null;undo=[];selected=-1;pen='';repaint();if(op==='save')flash('Álbum guardado ✓');return
+  if(editRight&&landscape.matches)day=shift(day,-1)
+  editRight=false;editing=false;draft=null;undo=[];selected=-1;pen='';repaint();if(op==='save')flash('Álbum guardado ✓');return
  }
  if(op==='gallery'||op==='topic'){if(v){topic=v;q=''}return gallery()}
  if(op==='sticker'){add({text:stickers[v][0],emoji:+v});draft.recent=[+v,...(draft.recent||[]).filter(n=>n!=v)].slice(0,48);return}
@@ -371,7 +384,7 @@ document.addEventListener('click',ev=>{
 window.addEventListener('beforeunload',ev=>{if(editing&&undo.length){ev.preventDefault();ev.returnValue=true}})
 function start(){closed=get('start')==='cover';if(closed||location.search.includes('studio=1'))tab='book'
  if(get('start')==='last'&&/^\d{4}-\d\d-\d\d$/.test(get('lastDay')))day=get('lastDay')}
-return {sync,bookView,bindingColor:()=>style().hide,changeBinding:async v=>{if(available&&db.years?.[yr()])await commit({...db,years:{...db.years,[yr()]:{...style(),hide:v}}})},mount,decorate,settingsCard,mail,start,editing:()=>editing,closed:()=>closed,reset:()=>closed=false,
- tools:()=>previewing()?'':'<span class="artTools">'+btn('mark',db.marks?.includes(day)?'★':'☆')+btn('edit','✎ Decorar')+'</span>',close:()=>previewing()?'':btn('close','Cerrar libro')}
+return {sync,bookView,paintPages,bindingColor:()=>style().hide,changeBinding:async v=>{if(available&&db.years?.[yr()])await commit({...db,years:{...db.years,[yr()]:{...style(),hide:v}}})},mount,decorate,settingsCard,mail,start,editing:()=>editing,closed:()=>closed,reset:()=>closed=false,
+ tools:(d,right)=>previewing()?'':'<span class="artTools">'+btn('mark:'+d,db.marks?.includes(d)?'★':'☆')+btn(right?'edit:right':'edit','✎ Decorar')+'</span>',close:()=>previewing()?'':btn('close','Cerrar libro')}
 
 })()
