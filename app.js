@@ -20,7 +20,7 @@ const input=(name,label,value='',type='text')=>'<label>'+label+'<input type="'+t
 const opt=(values,value)=>Object.entries(values).map(([v,n])=>'<option value="'+e(v)+'" '+(v===value?'selected':'')+'>'+e(n)+'</option>').join('')
 function flash(t){$('#notice').textContent=t;clearTimeout(flash.t);flash.t=setTimeout(()=>$('#notice').textContent='',4700)}
 async function api(op,p={},auth=token){
- const r=await fetch(base,{method:'POST',headers:{apikey,'content-type':'application/json'},cache:'no-store',body:JSON.stringify({op,p,token:auth}),signal:AbortSignal.timeout(18000)})
+ const r=await fetch(base,{method:'POST',headers:{apikey,'content-type':'application/json'},cache:'no-store',body:JSON.stringify({op,p,token:auth}),signal:AbortSignal.timeout?.(18000)})
  const j=await r.json();if(!r.ok)throw Object.assign(Error(j.code==='P0001'?j.message:'No se pudo completar la operación'),{denied:j.code==='P0001'});return j
 }
 const standalone=()=>navigator.standalone===true||matchMedia('(display-mode: standalone)').matches
@@ -34,9 +34,21 @@ function welcome(message='',controls=''){
  $('nav').innerHTML=''
  app.innerHTML='<section class="welcome"><img src="icon.png" width="82" alt=""><h1>'+title+'</h1><p role="status">'+e(message)+'</p>'+controls+'</section>'
 }
+function installHelp(){
+ const ua=navigator.userAgent
+ if(ios)return 'En Safari pulsa <b>Compartir → Añadir a pantalla de inicio</b>. Si aparece, activa «Abrir como app web» y pulsa <b>Añadir</b>.'
+ if(/Macintosh/.test(ua)&&/Safari/.test(ua)&&!/(Chrome|Edg)/.test(ua))return 'En Safari pulsa <b>Archivo → Añadir al Dock</b> si aparece esa opción.'
+ if(!android)return 'Busca la opción de instalar esta página en el menú de tu navegador.'
+ if(/SamsungBrowser/i.test(ua))return 'En Samsung Internet pulsa <b>☰ → Añadir página a → Pantalla de inicio</b>.'
+ if(/Firefox|Fennec/i.test(ua))return 'En Firefox abre el menú y pulsa <b>Instalar</b> o <b>Añadir a la pantalla de inicio</b>.'
+ if(/EdgA?\//i.test(ua))return 'En Edge abre el menú y elige <b>Agregar al teléfono</b> o <b>Instalar aplicación</b>.'
+ if(navigator.brave||/Brave/i.test(ua))return 'En Brave pulsa <b>⋮ → Añadir a pantalla de inicio</b> o <b>Instalar aplicación</b>.'
+ if(/Chrome\//i.test(ua))return 'En el menú <b>⋮</b> pulsa <b>Añadir a pantalla de inicio → Instalar</b>.'
+ return 'Busca <b>Instalar</b> o <b>Añadir a pantalla de inicio</b> en el menú del navegador.'
+}
 function installPanel(){
  if(standalone()||installed)return ''
- const how=ios?'En Safari pulsa <b>Compartir → Añadir a pantalla de inicio</b>.':'En Chrome pulsa <b>⋮ → Añadir a pantalla de inicio → Instalar</b>.'
+ const how=installHelp()
  return '<section class="install">'+(nowReady?'<strong>✓ Agenda vinculada</strong>':'<strong>Tu agenda en el móvil</strong>')+(install?button('install','Instalar','main'):'<p>'+how+'</p>')+'</section>'
 }
 function syncInstall(){
@@ -56,8 +68,8 @@ async function connect(force=false){
  const code=get('pending')
  if(!valid(code))return unpaired()
  if(!force&&!standalone()){
-  if(embedded)return welcome('Vuelve al mensaje y abre el enlace original con '+(ios?'Safari':'Chrome')+' para vincular tu móvil.')
-  if(ios)return welcome('Para tener la agenda en tu iPhone, copia la invitación antes de añadir el icono.',button('copyInvite','Copiar invitación','main')+button('openHere','Usar solo en Safari'))
+  if(embedded)return welcome('Abre el enlace original en '+(ios?'Safari':'tu navegador habitual')+' para vincular la agenda. Si lo necesitas, copia el enlace y ábrelo allí.',button('copyOriginal','Copiar enlace privado','main'))
+  if(ios)return welcome('Para añadir el icono a tu iPhone o iPad, copia primero la invitación.',button('copyInvite','Copiar invitación','main')+button('openHere','Usar solo en Safari'))
   if(!android)return welcome('Para instalarla en tu teléfono abre el enlace en el móvil. Si continúas aquí, la invitación se usará en este navegador.',button('openHere','Abrir en este navegador','main'))
  }
  connecting=true
@@ -192,6 +204,10 @@ async function notify(on){
 async function act(a){
  const [op,v]=a.split(':')
  if(['home','calendar','book','inbox','settings'].includes(op))nowReady=false
+ if(op==='copyOriginal'){
+  try{await navigator.clipboard.writeText(location.origin+location.pathname+'#invite='+get('pending'));flash('Enlace copiado. Ábrelo en tu navegador habitual.')}catch{flash('Abre el enlace original desde el mensaje o el QR.')}
+  return
+ }
  if(op==='openHere')return connect(true)
  if(op==='paste'){
   let v
@@ -199,14 +215,16 @@ async function act(a){
   return acceptLink(v)
  }
  if(op==='copyInvite'){
-  try{await navigator.clipboard.writeText(get('pending'));welcome('Invitación copiada. En Safari pulsa Compartir → Añadir a pantalla de inicio. Abre el nuevo icono y pulsa «Pegar y abrir».')}
+  try{await navigator.clipboard.writeText(get('pending'));welcome('Invitación copiada. En Safari pulsa Compartir → Añadir a pantalla de inicio. Si aparece «Abrir como app web», actívalo. Pulsa Añadir, abre el icono y pulsa «Pegar y abrir».')}
   catch{welcome('Copia el enlace original desde el mensaje. En Safari pulsa Compartir → Añadir a pantalla de inicio. Abre el icono y pulsa «Pegar y abrir».')}
   return
  }
  if(op==='install'&&install){
   const ev=install;install=null
-  await ev.prompt()
-  if((await ev.userChoice).outcome==='accepted'){installed=true;flash('Abre tu agenda desde el nuevo icono.')}
+  try{
+   await ev.prompt()
+   if((await ev.userChoice)?.outcome==='accepted'){installed=true;flash('Abre tu agenda desde el nuevo icono.')}
+  }catch{flash('Puedes añadir el icono desde el menú del navegador.')}
   syncInstall();return
  }
  if(op==='cancel')return modal.close()
