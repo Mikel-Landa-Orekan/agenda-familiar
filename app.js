@@ -219,7 +219,7 @@ function notes(d){
  return s?'<div class="note '+k+'"><i>'+glyph[k]+'</i><div><small>'+labels[k]+'</small><b>'+e(s)+'</b></div></div>':''}).join('')||'<p>Sin anotaciones visibles.</p>'
 }
 function picker(){return '<div class="picker">'+button('prev','‹')+'<input aria-label="Fecha" type="date" min="2020-01-01" max="2198-12-31" id="day" value="'+day+'">'+button('now','Hoy')+button('next','›')+'</div>'}
-function controls(compact=false){return data.days[day]?(user()?button('edit','✎ Editar día','main'):family()?button('new',compact?'Comunicar':'Informar o pedir un cambio','main'):''):''}
+function controls(compact=false){return data.days[day]?(user()?button('edit',(compact?icon('pen'):'✎ ')+'Editar día','main'):family()?button('new',compact?'Comunicar':'Informar o pedir un cambio','main'):''):''}
 function home(){
  const days=Object.keys(data.days).sort().filter(d=>d>day),now=data.days[day]?.custody
  const change=scopes().includes('custody')&&now&&days.find(d=>data.days[d].custody?.status!==now.status)
@@ -286,20 +286,33 @@ function pages(d){
  return leaf(d)+(twoPages(d)?leaf(shift(d,1),true):'')
 }
 landscape.addEventListener('change',()=>{
- if(data&&tab==='book'&&!studio.closed()&&!$('.turning'))render()
+ if(data&&tab==='book'&&!studio.moving()&&!studio.closed()&&!$('.turning'))render()
 })
+function icon(name){
+ const paths={
+  date:'M5 5h14q2 0 2 2v12q0 2-2 2H5q-2 0-2-2V7q0-2 2-2ZM7 3v4m10-4v4M3 10h18M8 15h2m4 0h2',
+  pen:'m4 16 12-12q2-2 4 0t0 4L8 20l-5 1ZM14 6l4 4M4 16l4 4',
+  pages:'M6 3h10l4 4v11H6ZM16 3v5h4M3 7v14h13M10 12h6m-3-3v6',
+  mark:'M6 4q0-1 1-1h10q1 0 1 1v17l-6-4-6 4Z',
+  paint:'M13 3C6 3 2 8 2 13s5 9 10 8c4-1-2-5 3-6 9 1 9-11-2-12ZM7 12h.2M10 8h.2m4.8 0h.2M18 11h.2',
+  book:'M4 18V6q0-3 3-3h12v15H7a2 2 0 0 0 0 4h12M8 3v15m4-15v8l2-2 2 2V3',
+  prev:'m15 6-6 6 6 6',next:'m9 6 6 6-6 6',menu:'M4 6h16M4 12h16M4 18h16'
+ }
+ return '<svg class="inkIcon" aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="'+paths[name]+'"/></svg>'
+}
 function leaf(d,right=false){
- const date='<label>Elegir fecha<input aria-label="Elegir fecha" type="date" min="2020-01-01" max="2198-12-31" id="day" value="'+d+'"></label>'
- const bar=right?'<span class="folioYear">'+d.slice(0,4)+'</span>'+button('day:'+d,'Abrir día →'):date+button('now','Hoy')+controls(true)
- const foot=right?studio.sheetTools(d)+button('next','Siguiente ›'):button('prev','‹ Anterior')+studio.sheetTools(d)+studio.close()+(twoPages(d)?'':button('next','Siguiente ›'))
- return '<div data-date="'+d+'" class="leaf'+(right?' right':'')+'"><div class="watermark"></div><div class="artwork"></div><div class="bookbar">'+(right?'<button class="bookMenu" data-act="bookmenu" aria-label="Menú">☰</button>':'')+bar+'</div><h1>'+format(d)+studio.tools(d,right)+(right?'':'<small>'+d.slice(0,4)+'</small>')+'</h1><div class="writing">'+(studio.sheet(d)?'':notes(d))+'</div><div class="pageTurn">'+foot+'</div></div>'
+ const date='<label>'+icon('date')+'Elegir fecha<input aria-label="Elegir fecha" type="date" min="2020-01-01" max="2198-12-31" id="day" value="'+d+'"></label>'
+ const bar=right?'<button class="bookMenu" data-act="bookmenu" aria-label="Menú">'+icon('menu')+'</button><span class="folioYear">'+d.slice(0,4)+'</span>'+button('day:'+d,'Abrir día'+icon('next')):date+button('now','Hoy')+controls(true)
+ const prev=button('prev',icon('prev')+'Anterior'),next=button('next','Siguiente'+icon('next'))
+ const foot=right?next:prev+studio.close()+(twoPages(d)?'':next)
+ return '<div data-date="'+d+'" class="leaf'+(right?' right':'')+'"><div class="watermark"></div><div class="artwork"></div><div class="bookbar">'+bar+'</div><div class="folioHeading"><h1>'+format(d)+'</h1>'+studio.tools(d,right)+'</div><div class="writing">'+(studio.sheet(d)?'':notes(d))+'</div><div class="pageTurn">'+foot+'</div></div>'
 }
 function book(){
  return studio.bookView()
 }
 // Move the crease from the lower outer corner. The back is reflected
 // across it, revealing the next page continuously, including on reverse.
-const turnDuration=1150
+const turnDuration=1850
 let paperAudio
 function preparePaper(){
  if(get('paperSound')==='off'||matchMedia('(prefers-reduced-motion: reduce)').matches)return
@@ -311,13 +324,13 @@ function preparePaper(){
  }catch{/* Turning a page must also work without audio. */}
 }
 // Short fibres at the edge, a broader swish and a soft landing.
-function playPaper(){
+function playPaper(duration=turnDuration,board=false){
  if(get('haptics')==='on'&&!matchMedia('(prefers-reduced-motion: reduce)').matches)navigator.vibrate?.(12)
  const ctx=paperAudio
  if(!ctx||ctx.state!=='running'||get('paperSound')==='off')return
  try{
   const sr=ctx.sampleRate
-  const buffer=ctx.createBuffer(1,Math.ceil(sr*turnDuration/1000),sr)
+  const buffer=ctx.createBuffer(1,Math.ceil(sr*duration/1000),sr)
   const samples=buffer.getChannelData(0)
   const pitch=.94+.12*Math.random()
   const pulse=(t,center,width)=>Math.exp(-((t-center)**2)/(width**2))
@@ -329,7 +342,10 @@ function playPaper(){
    low+=(noise-low)*.024*pitch
    mid+=(noise-mid)*(.105+.12*soft)*pitch
    high+=(noise-high)*.48*pitch
-   samples[i]=(.21*(mid-low)*soft*grain+.13*(high-mid)*(edge+fall+.37*soft)*grain+.48*low*fall)*Math.min(1,t*45,(1-t)*45)
+   const signal=board
+    ? .095*low*pulse(t,.36,.19)+.05*(mid-low)*grain*pulse(t,.13,.09)+.56*low*pulse(t,.90,.027)
+    : .21*(mid-low)*soft*grain+.13*(high-mid)*(edge+fall+.37*soft)*grain+.48*low*fall
+   samples[i]=signal*Math.min(1,t*45,(1-t)*45)
   }
   const src=ctx.createBufferSource()
   src.buffer=buffer;src.connect(ctx.destination)
@@ -567,7 +583,7 @@ async function act(a){
  if(previewing()&&!['cancel','calendar','home','inbox','settings','book','prev','next','now','pick','day','annual','print','reload'].includes(op)){
   flash('Vista previa de solo lectura. Vuelve a «Mi vista» para hacer cambios.');return
  }
- if(['home','calendar','book','inbox','settings'].includes(op)){nowReady=false;$('#notice').textContent=''}
+ if(['home','calendar','book','inbox','settings'].includes(op)){if(op==='book')preparePaper();nowReady=false;$('#notice').textContent=''}
  if(op==='copyOriginal'){
   try{await navigator.clipboard.writeText(privateInvite());flash('Enlace copiado. Ábrelo en tu navegador habitual.')}catch{flash('Abre el enlace original desde el mensaje o el QR.')}
   return
@@ -674,6 +690,6 @@ addEventListener('beforeinstallprompt',ev=>{ev.preventDefault();install=ev;syncI
 addEventListener('appinstalled',()=>{installed=true;syncInstall()})
 addEventListener('offline',()=>{if(token){seq++;data=null;modal.close();$('#views')?.remove();app.innerHTML='<article>Sin conexión. La agenda necesita Internet.</article>';$('nav').innerHTML=''}})
 addEventListener('online',()=>{if(!connecting)load()})
-document.addEventListener('visibilitychange',()=>{if(!studio.editing()&&!document.hidden&&!modal.open&&!loading&&!connecting&&token)load()})
+document.addEventListener('visibilitychange',()=>{if(!studio.moving()&&!studio.editing()&&!document.hidden&&!modal.open&&!loading&&!connecting&&token)load()})
 if('serviceWorker'in navigator)navigator.serviceWorker.register('./sw.js').catch(()=>{})
 if(document.prerendering)document.addEventListener('prerenderingchange',()=>load(),{once:true});else load()

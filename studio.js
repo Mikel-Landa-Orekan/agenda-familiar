@@ -48,8 +48,23 @@ function count(d){
 function sheet(d){return Math.min(sheets.get(d)||0,count(d)-1)}
 function sheetTools(d){
  if(previewing())return ''
- const n=count(d)
- return '<span class="sheetTools">'+(n>1?btn('sheet:'+d,(sheet(d)+1)+' / '+n):'')+'<button data-art="more:'+d+'" title="Añadir hoja a este día" aria-label="Añadir hoja a este día">＋</button></span>'
+ const n=count(d),text=n>1?(sheet(d)+1)+'/'+n:''
+ const title='Hojas del día'+(text?' · '+text:'')
+ return '<button type="button" class="sheets" aria-haspopup="dialog" title="'+title+'" aria-label="'+title+'" data-art="sheets:'+d+'">'+icon('pages')+(text?'<small>'+text+'</small>':'')+'</button>'
+}
+function pageMenu(d){
+ const n=count(d),active=sheet(d)
+ const rows=Array.from({length:n},(_,i)=>{
+  const note=items().find(o=>(o.sheet||0)===i&&!o.cover&&o.from<=d&&o.to>=d&&o.text)
+  const name=i===0?'Agenda':note?.text?.slice(0,38)||'Anotaciones'
+  return '<button data-art="sheet:'+d+':'+i+'" aria-pressed="'+(i===active)+'"><b>'+String(i+1).padStart(2,'0')+'</b><span>'+e(name)+'</span>'+(i===active?'✓':'')+'</button>'
+ })
+ panel('Hojas del día','<p class="sheetDate">'+format(d)+'</p><div class="sheetList">'+btn('more:'+d,icon('pages')+'Añadir hoja')+rows.join('')+'</div>')
+}
+function tools(d,right){
+ if(previewing())return ''
+ const marked=db.marks?.includes(d),mark=marked?'Quitar marcapáginas':'Marcar día'
+ return '<div class="artTools"><button aria-label="'+mark+'" title="'+mark+'" aria-pressed="'+!!marked+'" data-art="mark:'+d+'">'+icon('mark')+'</button>'+sheetTools(d)+'<button title="Decorar hoja" aria-label="Decorar hoja" data-art="'+(right?'edit:right':'edit')+'">'+icon('paint')+'<span>Decorar</span></button></div>'
 }
 function matches(o,d,front){
  if(front)return o.cover===d.slice(0,4)
@@ -111,7 +126,7 @@ function decorate(root,d,front=false){
 }
 function face(){
  const s=style()
- return `<div class="front"><div class="bookbar"><button class="bookMenu" data-act="bookmenu" aria-label="Menú">☰</button>${btn('open','Abrir agenda ›')}</div><div class="emboss"><small>✦ &nbsp; ${yr()} &nbsp; ✦</small><strong>${e(s.title)}</strong><span>${e(s.subtitle)}</span></div><div class="artwork"></div>${previewing()?'':btn('edit','✎ Diseñar tapa')}</div>`
+ return `<div class="front"><div class="bookbar"><button class="bookMenu" data-act="bookmenu" aria-label="Menú">${icon('menu')}</button>${btn('open','Abrir agenda '+icon('next'))}</div><div class="emboss"><small>✦ &nbsp; ${yr()} &nbsp; ✦</small><strong>${e(s.title)}</strong><span>${e(s.subtitle)}</span></div><div class="artwork"></div>${previewing()?'':btn('edit',icon('paint')+' Diseñar tapa')}</div>`
 }
 let editRight=false
 function paintPages(root){
@@ -137,7 +152,7 @@ function enter(){
 function mount(){
  clearTimeout(openingTimer)
  if(welcoming&&closed&&tab==='book'){
-  openingTimer=setTimeout(()=>{if(welcoming&&closed&&tab==='book'&&!editing)$('.front [data-art=open]')?.click()},850)
+  openingTimer=setTimeout(()=>{if(welcoming&&closed&&tab==='book'&&!editing)$('.front [data-art=open]')?.click()},1450)
  }
  const cover=$('.cover')
  if(!cover)return
@@ -146,6 +161,13 @@ function mount(){
  cover.style.setProperty('--stack',(2+(12-Number(day.slice(5,7)))*.32)+'px')
  cover.style.setProperty('--paper',color(s.paper,'#fffdf3'))
  cover.classList.toggle('editing',editing);cover.classList.toggle('sketch',!!pen)
+ const gutter=cover.querySelector('.gutter')
+ if(gutter){
+  gutter.dataset.rule=s.rule
+  gutter.style.setProperty('--gap',s.gap+'px')
+  gutter.style.setProperty('--line',color(s.line,'#6296ad')+'55')
+  gutter.style.setProperty('--weight',s.weight+'px')
+ }
  const root=cover.querySelector('.front,.leaf')
  if(closed)decorate(root,day,true);else paintPages(cover)
  if(closed)root.querySelector('.emboss').style.fontFamily=fonts[s.font]||'Ink'
@@ -257,43 +279,97 @@ function album(){
   $('.memories').append(card)
  }
 }
+// The board is a rigid, two-sided slab. The exposed sheet and its spine
+// translate together as the book settles into the space available.
+let moving=false
+async function turnCover(shut){
+ if(moving||closed===shut||!$('.cover'))return
+ const instant=matchMedia('(prefers-reduced-motion: reduce)').matches
+ if(instant){closed=shut;render();return}
+ moving=true
+ const original=$('.cover')
+ const motion=[]
+ try{
+  preparePaper()
+  const front=shut?null:original
+  const startRect=front?.getBoundingClientRect()
+  if(shut){closed=true;render()}
+  const board=front||$('.shut')
+  const rect=startRect||board.getBoundingClientRect()
+  closed=false
+  if(shut)app.replaceChildren(original)
+  else render()
+  const opened=$('.opened'),bounds=opened.getBoundingClientRect()
+  const wide=!!opened.querySelector('.right')
+  const pivot=wide?bounds.width/2:opened.querySelector('.spread').getBoundingClientRect().left-bounds.left
+  const offset=rect.left-bounds.left-pivot
+  const hinge=document.createElement('div')
+  hinge.className='hinge';hinge.inert=true
+  Object.assign(hinge.style,{left:bounds.left+pivot+'px',top:bounds.top+'px',width:rect.width+'px',height:bounds.height+'px'})
+  const lining=document.createElement('div')
+  lining.className='lining'
+  const reverse=opened.cloneNode(true)
+  reverse.querySelectorAll('[id]').forEach(x=>x.removeAttribute('id'))
+  reverse.style.width=bounds.width+'px'
+  if(!wide)reverse.style.left=rect.width-pivot+'px'
+  lining.append(reverse)
+  hinge.append(board,lining)
+  const shadow=document.createElement('div')
+  shadow.className='boardShadow';shadow.style.left=pivot+'px'
+  opened.append(shadow)
+  app.append(hinge)
+  app.inert=true
+  const duration=wide?2450:2300
+  const timing={duration,fill:'both',direction:shut?'reverse':'normal',easing:wide?'cubic-bezier(.4,.02,.56,.98)':'cubic-bezier(.44,.03,.66,.97)'}
+  const animate=(node,frames)=>motion.push(node.animate(frames,timing))
+  const depth=Math.max(rect.width*4.8,1500)
+  const frame=(x,angle)=>({transform:'translateX('+x+'px) perspective('+depth+'px) rotateY('+angle+'deg)'})
+  animate(hinge,[frame(offset,0),{...frame(offset*.35,wide?-97:-79),offset:wide?.54:.69},frame(0,-180)])
+  // Keep the left page on the back of the cover until the last frame.
+  animate(opened,[{transform:'translateX('+offset+'px)'},{transform:'translateX('+(offset*.35)+'px)',offset:wide?.54:.69},{transform:'translateX(0px)'}])
+  opened.style.clipPath='inset(0 0 0 '+pivot+'px)'
+  animate(shadow,[{opacity:.68},{opacity:.44,offset:.35},{opacity:.09,offset:.75},{opacity:0}])
+  playPaper(duration,true)
+  const finish=()=>motion.forEach(animation=>animation.finish())
+  landscape.addEventListener('change',finish,{once:true})
+  try{await Promise.all(motion.map(animation=>animation.finished))}
+  finally{landscape.removeEventListener('change',finish)}
+ }finally{
+  motion.forEach(animation=>animation.cancel())
+  moving=false;app.inert=false
+  if(tab==='book'&&data){closed=shut;render()}
+ }
+}
 async function action(a){
  if(previewing()||saving||loading||!data)return
  const [op,v,page]=a.split(':'),o=item()
  welcoming=false;clearTimeout(openingTimer)
  if(!available&&!['exit','open','close'].includes(op))throw Error('Actualiza la agenda antes de decorar.')
  if(op==='exit')return repaint()
- if(op==='bookmarks')return panel('Mis marcapáginas',(db.marks||[]).map(d=>btn('goto:'+d,e(d))).join('')||'Pulsa la estrella al lado de Decorar para guardar una fecha.')
+ if(op==='bookmarks')return panel('Mis marcapáginas',(db.marks||[]).map(d=>btn('goto:'+d,e(d))).join('')||'Pulsa el marcapáginas junto a la fecha para guardar una fecha.')
+ if(op==='sheets')return pageMenu(v)
  if(op==='more'||op==='sheet'){
+  const to=Number(page)
+  if(op==='sheet'&&(!Number.isInteger(to)||to<0||to>=count(v)))return
   const n=count(v)
   if(editing){
    if(v!==day||closed)return
    if(op==='more'){snapshot();draft.sheets={...draft.sheets,[v]:n+1}}
-   sheets.set(v,op==='more'?n:(sheet(v)+1)%n)
+   sheets.set(v,op==='more'?n:to)
    pen='';selected=-1;return repaint()
   }
   if(op==='more'){
    await commit({...db,sheets:{...db.sheets,[v]:n+1}})
    sheets.set(v,n)
-  }else sheets.set(v,(sheet(v)+1)%n)
-  render();return
+  }else sheets.set(v,to)
+  repaint();return
  }
  if(op==='mark'){
   const date=v||day
   const marks=db.marks||[]
   await commit({...db,marks:marks.includes(date)?marks.filter(d=>d!==date):[date,...marks].sort()});render();return
  }
- if(op==='open'||op==='close'){
-  preparePaper();playPaper()
-  const turning=op==='close'
-  const under=turning?$('.spread').cloneNode(true):document.createElement('div')
-  if(turning){closed=true;render()}else{under.className='spread';under.innerHTML=pages(day);paintPages(under)}
-  under.inert=true;under.querySelectorAll('[id]').forEach(x=>x.removeAttribute('id'))
-  Object.assign(under.style,{position:'absolute',inset:'10px 12px 12px 23px',zIndex:'-1'})
-  $('.shut').prepend(under)
-  try{if(!matchMedia('(prefers-reduced-motion: reduce)').matches)await $('.front').animate([{transform:'perspective(1300px) rotateY(-98deg)'},{transform:'perspective(1300px) rotateY(0deg)'}],{duration:880,direction:turning?'normal':'reverse',easing:'ease-in-out'}).finished}finally{under.remove();if(!turning){closed=false;render()}}
-  return
- }
+ if(op==='open'||op==='close')return turnCover(op==='close')
  if(op==='page'||op==='cover'||op==='edit'){
   editRight=op==='edit'&&v==='right'
   if(editRight)day=shift(day,1)
@@ -462,7 +538,7 @@ window.addEventListener('beforeunload',ev=>{if(editing&&undo.length){ev.preventD
 function start(){closed=get('start')==='cover';if(closed||location.search.includes('studio=1'))tab='book'
  if(tab==='book'&&!closed&&get('start')!=='last'){welcoming=closed=!matchMedia('(prefers-reduced-motion: reduce)').matches}
  if(get('start')==='last'&&/^\d{4}-\d\d-\d\d$/.test(get('lastDay')))day=get('lastDay')}
-return {sync,bookView,paintPages,sheet,sheetTools,enter,bindingColor:()=>style().hide,changeBinding:async v=>{if(available&&db.years?.[yr()])await commit({...db,years:{...db.years,[yr()]:{...style(),hide:v}}})},mount,decorate,settingsCard,mail,start,editing:()=>editing,closed:()=>closed,reset:()=>{closed=false;welcoming=false;clearTimeout(openingTimer)},
- tools:(d,right)=>previewing()?'':'<span class="artTools">'+btn('mark:'+d,db.marks?.includes(d)?'★':'☆')+btn(right?'edit:right':'edit','✎ Decorar')+'</span>',close:()=>previewing()?'':btn('close','Cerrar libro')}
+return {moving:()=>moving,sync,bookView,paintPages,sheet,sheetTools,enter,bindingColor:()=>style().hide,changeBinding:async v=>{if(available&&db.years?.[yr()])await commit({...db,years:{...db.years,[yr()]:{...style(),hide:v}}})},mount,decorate,settingsCard,mail,start,editing:()=>editing,closed:()=>closed,reset:()=>{closed=false;welcoming=false;clearTimeout(openingTimer)},
+ tools,close:()=>previewing()?'':btn('close',icon('book')+'Cerrar libro')}
 
 })()
