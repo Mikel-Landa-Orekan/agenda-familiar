@@ -291,8 +291,8 @@ landscape.addEventListener('change',()=>{
 function leaf(d,right=false){
  const date='<label>Elegir fecha<input aria-label="Elegir fecha" type="date" min="2020-01-01" max="2198-12-31" id="day" value="'+d+'"></label>'
  const bar=right?'<span class="folioYear">'+d.slice(0,4)+'</span>'+button('day:'+d,'Abrir día →'):date+button('now','Hoy')+controls(true)
- const foot=right?button('next','Siguiente ›'):button('prev','‹ Anterior')+studio.close()+(twoPages(d)?'':button('next','Siguiente ›'))
- return '<div data-date="'+d+'" class="leaf'+(right?' right':'')+'"><div class="watermark"></div><div class="artwork"></div><div class="bookbar">'+bar+'</div><h1>'+format(d)+studio.tools(d,right)+(right?'':'<small>'+d.slice(0,4)+'</small>')+'</h1><div class="writing">'+notes(d)+'</div><div class="pageTurn">'+foot+'</div></div>'
+ const foot=right?studio.sheetTools(d)+button('next','Siguiente ›'):button('prev','‹ Anterior')+studio.sheetTools(d)+studio.close()+(twoPages(d)?'':button('next','Siguiente ›'))
+ return '<div data-date="'+d+'" class="leaf'+(right?' right':'')+'"><div class="watermark"></div><div class="artwork"></div><div class="bookbar">'+(right?'<button class="bookMenu" data-act="bookmenu" aria-label="Menú">☰</button>':'')+bar+'</div><h1>'+format(d)+studio.tools(d,right)+(right?'':'<small>'+d.slice(0,4)+'</small>')+'</h1><div class="writing">'+(studio.sheet(d)?'':notes(d))+'</div><div class="pageTurn">'+foot+'</div></div>'
 }
 function book(){
  return studio.bookView()
@@ -554,6 +554,11 @@ async function notify(on){
 async function act(a){
  const [op,v]=a.split(':')
  if(op==='leather'&&!previewing()&&Object.values(bindings).includes(v)){await studio.changeBinding(v);save('binding',v);styleBinding(v);return}
+ if(op==='bookmenu'){
+  modal.innerHTML='<h2>Mi agenda</h2><div class="bookChoices">'+$('nav').innerHTML+(administrator()?button('views','Cambiar vista'):'')+button('reload','Actualizar')+button('cancel','Volver al libro')+'</div>'
+  modal.showModal();return
+ }
+ if(modal.open&&modal.querySelector('.bookChoices'))modal.close()
  if(op==='views')return viewMenu()
  if(op==='view'){
   if(!administrator()||!Object.hasOwn(modes,v))return
@@ -607,7 +612,7 @@ async function act(a){
  }
  if(op==='reply')return reply(v)
  if(op==='new')return openForm('message','Comunicar a Mikel','<label>Tipo<select name=kind>'+opt({'info':'Informar · sin aprobación',...(data.scopes.includes('custody')?{request:'Solicitar cambio de custodia'}:{})},'info')+'</select></label>'+dates()+'<label>Mensaje, horarios o propuesta<textarea required name=body maxlength=1000></textarea></label>')
- if(['calendar','book','home','inbox','settings'].includes(op)){tab=op;studio.reset();if(tab==='home')day=today();window.scrollTo(0,0)}
+ if(['calendar','book','home','inbox','settings'].includes(op)){const entering=tab!=='book'&&op==='book';tab=op;studio.reset();if(entering)studio.enter();if(tab==='home')day=today();window.scrollTo(0,0)}
  if(op==='pick'||op==='day'){studio.reset();day=v;if(op==='day')tab='book'}
  if(op==='now')day=today()
  if(op==='next'||op==='prev'){

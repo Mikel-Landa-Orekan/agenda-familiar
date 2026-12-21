@@ -17,7 +17,7 @@ function template(n=0){
  const [hide,paper,material,rule,mark]=presets[n]
  return {hide:n?hide:binding(),paper,material,rule,mark:n?mark:'',opacity:10,blur:0,zoom:48,mx:50,my:50,line:'#6296ad',gap:28,weight:1,title:'Mi agenda',subtitle:designs[n],foil:'#ffe3a3',ink:'#194270',font:0,trim:1,auto:false}
 }
-let db={},state={},available=false,editing=false,closed=false,selected=-1,pen='',undo=[],draft,topic='0',q='',size=4,paint='#a93660',saving=false
+let db={},state={},available=false,editing=false,closed=false,selected=-1,pen='',undo=[],draft,topic='art0',q='',size=4,paint='#a93660',saving=false
 const current=()=>editing?draft:db
 const style=(d=day)=>previewing()?{...template(),hide:'#864522'}:{...template(),...current().years?.[d.slice(0,4)]}
 const items=()=>current().items||[]
@@ -40,8 +40,20 @@ function initialize(){
  draft=structuredClone(db);draft.items??=[];draft.years??={};draft.years[yr()]=style();editing=true;selected=-1;undo=[];pen=''
 }
 function snapshot(){undo.push(structuredClone(draft));if(undo.length>24)undo.shift()}
+const sheets=new Map()
+function count(d){
+ if(previewing())return 1
+ return items().reduce((n,t)=>!t.cover&&t.from<=d&&t.to>=d?Math.max(n,(t.sheet||0)+1):n,current().sheets?.[d]||1)
+}
+function sheet(d){return Math.min(sheets.get(d)||0,count(d)-1)}
+function sheetTools(d){
+ if(previewing())return ''
+ const n=count(d)
+ return '<span class="sheetTools">'+(n>1?btn('sheet:'+d,(sheet(d)+1)+' / '+n):'')+'<button data-art="more:'+d+'" title="Añadir hoja a este día" aria-label="Añadir hoja a este día">＋</button></span>'
+}
 function matches(o,d,front){
  if(front)return o.cover===d.slice(0,4)
+ if((o.sheet||0)!==sheet(d))return false
  if(o.cover||o.from>d||o.to<d)return false
  const t=data.days[d]||{}
  switch(o.when){
@@ -58,7 +70,9 @@ function piece(o,i){
  el.className='decal '+(o.kind||'')+(editing&&i===selected?' chosen':'')
  el.dataset.i=i
  const inner=document.createElement('span')
- if(o.path){
+ if(Number.isInteger(o.art)&&scrapbook.entries[o.art]){
+  const img=new Image();img.src=scrapbook.entries[o.art].src;img.alt=scrapbook.entries[o.art].text;img.draggable=false;inner.append(img)
+ }else if(o.path){
   const svg=document.createElementNS('http://www.w3.org/2000/svg','svg')
   svg.setAttribute('viewBox','0 0 1000 1000');svg.setAttribute('preserveAspectRatio','none')
   const path=document.createElementNS(svg.namespaceURI,'polyline')
@@ -68,6 +82,10 @@ function piece(o,i){
   svg.append(path);inner.append(svg)
  }else if(pic(o.photo)){const img=new Image();img.src=o.photo;img.draggable=false;inner.append(img)}
  else {inner.textContent=o.text;inner.style.color=color(o.color,'#282133');inner.style.fontFamily=fonts[o.font]||'Ink'}
+ if(o.kind==='bubble'){
+  el.dataset.shape=+o.shape||0
+  el.style.setProperty('--bubble',color(o.fill,'#fffdf4'))
+ }
  el.append(inner)
  if(i===selected&&editing&&!o.lock){const grip=document.createElement('b');grip.textContent='↘';el.append(grip)}
  position(el,o);return el
@@ -86,14 +104,14 @@ function decorate(root,d,front=false){
  if(mark){if(pic(s.mark)){const img=new Image();img.src=s.mark;mark.replaceChildren(img)}else mark.textContent=s.mark
  Object.assign(mark.style,{width:s.zoom+'%',top:s.my+'%',left:s.mx+'%',filter:`blur(${s.blur}px)`,opacity:s.opacity/100,fontSize:s.zoom*.53+'cqw'})}
  if(previewing())return
- if(!front&&s.auto){
+ if(!front&&!sheet(d)&&s.auto){
  const t=data.days[d]||{},text=scopes().includes('birthday')&&t.birthday?'🎂':scopes().includes('school')&&/vacaciones/i.test(t.school)?'🌴':['🌻','☕','🌈','🦋','🍀','✨','🎈'][new Date(d+'T12:00:00').getDay()]
  layer.append(piece({x:84,y:82,w:17,text,alpha:70},-2))}
  items().forEach((o,i)=>{if(matches(o,d,front))layer.append(piece(o,i))})
 }
 function face(){
  const s=style()
- return `<div class="front"><div class="bookbar">${btn('open','Abrir agenda ›')}</div><div class="emboss"><small>✦ &nbsp; ${yr()} &nbsp; ✦</small><strong>${e(s.title)}</strong><span>${e(s.subtitle)}</span></div><div class="artwork"></div>${previewing()?'':btn('edit','✎ Diseñar tapa')}</div>`
+ return `<div class="front"><div class="bookbar"><button class="bookMenu" data-act="bookmenu" aria-label="Menú">☰</button>${btn('open','Abrir agenda ›')}</div><div class="emboss"><small>✦ &nbsp; ${yr()} &nbsp; ✦</small><strong>${e(s.title)}</strong><span>${e(s.subtitle)}</span></div><div class="artwork"></div>${previewing()?'':btn('edit','✎ Diseñar tapa')}</div>`
 }
 let editRight=false
 function paintPages(root){
@@ -108,9 +126,19 @@ function bookView(){
  return `<section class="cover ${closed?'shut':'opened'}" data-hide="${+s.material}" data-trim="${+s.trim}">${closed?face():`<div class="gutter"></div><div class="spread">${pages(editRight&&landscape.matches?shift(day,-1):day)}</div>`}</section>${editing?toolbar():''}`
 }
 function toolbar(){
- return `<div class="artbar">${btn('gallery','🌟 Pegatinas')}${btn('photo','📷 Foto')}${btn('text','Aa Nota')}${btn('pen','✎ Dibujo')}${btn('design',closed?'Tapa':'Papel')}${btn('layers','Capas')}${btn('undo','↶')}${btn('cancel','Cancelar')}${btn('save','Guardar ✓')}</div>`
+ return `<div class="artbar">${btn('gallery','🌟 Pegatinas')}${btn('photo','📷 Foto')}${btn('text','Aa Nota')}${btn('speech','Bocadillo')}${btn('pen','✎ Dibujo')}${btn('design',closed?'Tapa':'Papel')}${btn('layers','Capas')}${closed?'':sheetTools(day)}${btn('undo','↶')}${btn('cancel','Cancelar')}${btn('save','Guardar ✓')}</div>`
+}
+let welcoming=false,openingTimer
+function enter(){
+ if(previewing())return
+ day=today();sheets.delete(day)
+ welcoming=closed=!matchMedia('(prefers-reduced-motion: reduce)').matches
 }
 function mount(){
+ clearTimeout(openingTimer)
+ if(welcoming&&closed&&tab==='book'){
+  openingTimer=setTimeout(()=>{if(welcoming&&closed&&tab==='book'&&!editing)$('.front [data-art=open]')?.click()},850)
+ }
  const cover=$('.cover')
  if(!cover)return
  const s=style()
@@ -136,7 +164,11 @@ function panel(name,html){
 function repaint(){modal.close();render()}
 function add(o){
  snapshot()
- selected=draft.items.push({from:day,to:day,cover:closed?yr():null,x:62,y:65,w:23,r:-6,alpha:100,...o})-1
+ const visible=items().filter(t=>matches(t,day,closed))
+ const choices=[[50,50],[77,74],[23,27],[77,27],[23,74],[50,73],[50,28]]
+ const distance=([x,y])=>Math.min(...visible.map(t=>Math.hypot((x-t.x)*.8,y-t.y)-t.w*.35))
+ const [x,y]=visible.length?choices.sort((a,b)=>distance(b)-distance(a))[0]:choices[0]
+ selected=draft.items.push({from:day,to:day,cover:closed?yr():null,x,y,w:23,r:-6,alpha:100,...o,sheet:closed?0:sheet(day)})-1
  pen='';repaint()
 }
 function field(k,t,val,type='text',extra=''){return `<label>${t}<input data-field="${k}" type="${type}" value="${e(val)}" ${extra}></label>`}
@@ -152,28 +184,33 @@ function design(){
  </section>`)
 }
 
+let cinema=[]
 function gallery(){
- panel('Pegatinas · '+stickers.length,`<input id="findArt" placeholder="Busca un gato, cine, flores…" value="${e(q)}"><div class="looks">${btn('topic:f','♥ Favoritas')+btn('topic:r','Recientes')+kinds.map((k,i)=>k?btn('topic:'+i,k):'').join('')}</div><small id="groupName"></small><div class="tiles"></div>`)
+ panel('Pegatinas',`<input id="findArt" placeholder="Busca un gato, cine, flores…" value="${e(q)}"><div class="looks packs">${scrapbook.packs.map(([name],g)=>btn('topic:art'+g,name)).join('')+btn('topic:cinema','Mis palomiteros')}</div><details class="emojis" ${/^[0-9fr]/.test(topic)?'open':''}><summary>Emojis · ${stickers.length}</summary><div class="looks">${btn('topic:f','♥ Favoritas')+btn('topic:r','Recientes')+kinds.map((k,i)=>k?btn('topic:'+i,k):'').join('')}</div></details><small id="groupName"></small>${topic==='cinema'?btn('bucketPhoto','＋ Foto de palomitero'):''}<div class="tiles"></div>`)
  results()
 }
 const clean=s=>s.toLowerCase().normalize('NFD').replace(/\p{M}/gu,'')
 function results(){
+ for(const b of document.querySelectorAll('.packs button'))b.setAttribute('aria-pressed',String(!q&&b.dataset.art==='topic:'+topic))
+ const art=scrapbook.entries.flatMap((s,i)=>(q?clean(s.name+' '+s.text).includes(clean(q)):topic==='art'+s.group)?[i]:[])
+ const photos=cinema.flatMap((s,i)=>(q?clean('palomitero '+s.name).includes(clean(q)):topic==='cinema')?[i]:[])
  const indexes=q?stickers.flatMap((s,i)=>clean(s.join(' ')).includes(clean(q))?[i]:[]):topic==='f'?draft.favs||[]:topic==='r'?draft.recent||[]:stickers.flatMap((s,i)=>s[2]==topic?[i]:[])
- $('#groupName').textContent=(q?'Resultados':kinds[topic]|| (topic==='f'?'Favoritas':'Recientes'))+' · '+indexes.length
- $('.tiles').innerHTML=indexes.map(i=>`<button data-art="sticker:${i}" title="${e(stickers[i][1])}">${stickers[i][0]}</button>`).join('')||'<p>Aún no hay pegatinas aquí.</p>'
+ $('#groupName').textContent=(q?'Resultados':topic==='cinema'?'Mis palomiteros':scrapbook.packs[topic.slice(3)]?.[0]||kinds[topic]|| (topic==='f'?'Favoritas':'Recientes'))+' · '+(indexes.length+art.length+photos.length)
+ $('.tiles').innerHTML=photos.map(i=>'<button class="illustration" data-art="bucket:'+i+'"><img src="'+pic(cinema[i].photo)+'" alt="'+e(cinema[i].name)+'">'+e(cinema[i].name)+'</button>').join('')+art.map(i=>'<button class="illustration" data-art="art:'+i+'"><img src="'+scrapbook.entries[i].src+'" alt="'+e(scrapbook.entries[i].text)+'"></button>').join('')+indexes.map(i=>`<button data-art="sticker:${i}" title="${e(stickers[i][1])}">${stickers[i][0]}</button>`).join('')||(topic==='cinema'?'<p>En Sarriguren Center, añade la foto en Cine → Palomiteros. Después abre Decorar mi agenda desde Acceso familiar para usarla. También puedes añadir una foto de este dispositivo.</p>':'<p>Aún no hay pegatinas aquí.</p>')
 }
 function props(){
  const o=item()
  panel('Personalizar',`<section data-fields="item">
  ${!closed?`<h3>¿En qué hojas?</h3><div class="looks">${['Día','Semana','Mes','Año'].map((t,i)=>btn('span:'+i,t)).join('')}</div>${field('from','Desde',o.from,'date')+field('to','Hasta',o.to,'date')}<label>Repetir<select data-field="when">${opt({all:'Todos los días',weekdays:'De lunes a viernes',weekend:'Fines de semana',holiday:'Vacaciones escolares',birthday:'Cumpleaños',father:'Con papá',other:'Con mamá'},o.when)}</select></label>`:''}
- ${o.kind==='memo'?field('text','Texto',o.text,'text','maxlength="400"')+select('font','Letra',fonts,o.font)+field('color','Tinta',o.color,'color'):''}
+ ${['memo','bubble','tape'].includes(o.kind)?field('text','Texto',o.text,'text','maxlength="400"')+select('font','Letra',fonts,o.font)+field('color','Tinta',o.color,'color'):''}
+ ${o.kind==='bubble'?select('shape','Bocadillo',['Diálogo','Pensamiento','Grito','Susurro'],o.shape)+field('fill','Fondo',o.fill,'color'):''}
  ${range('w','Tamaño',o.w,3,120)+range('r','Giro',o.r,-180,180)+range('alpha','Opacidad',o.alpha,5,100)}
  ${o.path?field('color','Color',o.color,'color'):''}
  </section><div class="looks">${o.emoji!=null?btn('fav',(draft.favs||[]).includes(o.emoji)?'♥ Quitar de favoritas':'♡ Favorita'):''}
  ${btn('lock',o.lock?'Desbloquear':'Bloquear')+btn('mirror','Reflejar')+btn('clone','Duplicar')+btn('up','Al frente')+btn('down','Al fondo')+btn('delete','Eliminar')}
  ${['owner','child'].includes(role())?btn('letter','✉ Compartir en un sobre'):''}</div>`)
 }
-function photo(water){
+function photo(water,bucket=false){
  const f=document.createElement('input');f.type='file';f.accept='image/*'
  f.onchange=async()=>{
   try{
@@ -183,7 +220,11 @@ function photo(water){
    c.getContext('2d').drawImage(img,0,0,c.width,c.height);img.close()
    const src=c.toDataURL('image/webp',.76)
    if(water){snapshot();draft.years[yr()].mark=src;repaint()}
-   else add({photo:src,kind:'polaroid',w:40})
+   else if(bucket){
+    const obj={photo:src,name:'Mi palomitero'}
+    add({...obj,kind:'bucket',w:33})
+    draft.cinema=[obj,...(draft.cinema||[])]
+   }else add({photo:src,kind:'polaroid',w:40})
   }catch{alert('No se pudo leer esa foto. Prueba con un JPEG o PNG.')}
  }
  f.click()
@@ -210,18 +251,33 @@ function album(){
  panel('Recuerdos de '+yr(),`<p>Una copia de cada adorno, nota y dibujo de tus hojas. Guarda como PDF al imprimir.</p>${btn('printArt','Imprimir álbum')}<div class="memories"></div>`)
  for(const o of all.sort((a,b)=>a.from.localeCompare(b.from))){
   const card=document.createElement('div')
-  card.innerHTML=btn('goto:'+Math.max(+yr(),+o.from.slice(0,4))+(o.from.slice(0,4)<yr()?'-01-01':o.from.slice(4)),e(o.from)+(o.from===o.to?'':' → '+e(o.to)))
-  if(o.kind==='memo'){const p=document.createElement('p');p.textContent=o.text;card.append(p)}
+  card.innerHTML=btn('goto:'+Math.max(+yr(),+o.from.slice(0,4))+(o.from.slice(0,4)<yr()?'-01-01':o.from.slice(4))+':'+(o.sheet||0),e(o.from)+(o.from===o.to?'':' → '+e(o.to)))
+  if(['memo','bubble'].includes(o.kind)){const p=document.createElement('p');p.textContent=o.text;card.append(p)}
   else card.append(piece({...o,x:50,y:55,w:55,h:55,r:0},-4))
   $('.memories').append(card)
  }
 }
 async function action(a){
  if(previewing()||saving||loading||!data)return
- const [op,v]=a.split(':'),o=item()
+ const [op,v,page]=a.split(':'),o=item()
+ welcoming=false;clearTimeout(openingTimer)
  if(!available&&!['exit','open','close'].includes(op))throw Error('Actualiza la agenda antes de decorar.')
  if(op==='exit')return repaint()
  if(op==='bookmarks')return panel('Mis marcapáginas',(db.marks||[]).map(d=>btn('goto:'+d,e(d))).join('')||'Pulsa la estrella al lado de Decorar para guardar una fecha.')
+ if(op==='more'||op==='sheet'){
+  const n=count(v)
+  if(editing){
+   if(v!==day||closed)return
+   if(op==='more'){snapshot();draft.sheets={...draft.sheets,[v]:n+1}}
+   sheets.set(v,op==='more'?n:(sheet(v)+1)%n)
+   pen='';selected=-1;return repaint()
+  }
+  if(op==='more'){
+   await commit({...db,sheets:{...db.sheets,[v]:n+1}})
+   sheets.set(v,n)
+  }else sheets.set(v,(sheet(v)+1)%n)
+  render();return
+ }
  if(op==='mark'){
   const date=v||day
   const marks=db.marks||[]
@@ -244,7 +300,7 @@ async function action(a){
   closed=op==='cover'||(op==='edit'&&closed);tab='book';nowReady=false;initialize();render();if(op!=='edit'){snapshot();design()}return}
  if(op==='album')return album()
  if(op==='printArt')return window.print()
- if(op==='goto'){modal.close();tab='book';closed=false;day=v;return load()}
+ if(op==='goto'){modal.close();tab='book';closed=false;day=v;sheets.set(v,+page||0);return load()}
  if(op==='keys'){if(!state.address)await commit(db);return keysPanel()}
  if(op==='copy'){await navigator.clipboard.writeText(state.address);return modal.querySelector('[data-art=copy]').textContent='Copiada ✓'}
  if(op==='restore'){
@@ -280,9 +336,30 @@ async function action(a){
   if(editRight&&landscape.matches)day=shift(day,-1)
   editRight=false;editing=false;draft=null;undo=[];selected=-1;pen='';repaint();if(op==='save')flash('Álbum guardado ✓');return
  }
- if(op==='gallery'||op==='topic'){if(v){topic=v;q=''}return gallery()}
+ if(op==='gallery'||op==='topic'){
+  if(v){topic=v;q=''}
+  cinema=draft.cinema||[]
+  if(topic==='cinema'&&window.cinemaAlbum&&user()){
+   try{const local=await window.cinemaAlbum.photos();cinema=[...local,...cinema.filter(t=>!local.some(p=>p.photo===t.photo))]}catch{flash('No se pudo consultar la colección')}
+  }
+  return gallery()
+ }
+ if(op==='art')return add({kind:'illustrated',art:+v,w:31,text:scrapbook.entries[v].text})
+ if(op==='bucket'){
+  const obj=cinema[v]
+  if(!pic(obj?.photo))return
+  add({photo:obj.photo,w:33,text:obj.name,kind:'bucket'})
+  draft.cinema=[obj,...(draft.cinema||[]).filter(t=>t.photo!==obj.photo)]
+  return
+ }
  if(op==='sticker'){add({text:stickers[v][0],emoji:+v});draft.recent=[+v,...(draft.recent||[]).filter(n=>n!=v)].slice(0,48);return}
- if(op==='photo'||op==='water')return photo(op==='water')
+ if(op==='photo'||op==='water'||op==='bucketPhoto')return photo(op==='water',op==='bucketPhoto')
+ if(op==='speech')return panel('Bocadillo','<textarea id="speech" placeholder="¿Qué quieres decir?" maxlength="160"></textarea><div class="looks">'+['Diálogo','Pensamiento','Grito','Susurro'].map((t,i)=>btn('bubble:'+i,t)).join('')+'</div>')
+ if(op==='bubble'){
+  const text=$('#speech').value.trim()
+  if(!text)return $('#speech').focus()
+  return add({kind:'bubble',text,shape:+v,w:48,r:0,font:0,color:'#302441',fill:['#fffdf4','#e0f3ff','#ffe183','#ffe5ef'][v]})
+ }
  if(op==='text')return panel('Nota y estado de ánimo',`<textarea maxlength="400" placeholder="¿Cómo ha ido el día?" id="memo"></textarea><div class="looks">${['😊','🤩','🥰','😴','😢','😡','🥳'].map(m=>btn('mood:'+m,m)).join('')}</div>${btn('memo','Pegar nota')+btn('tape','Cinta de papel')+btn('clip','📎 Clip')}`)
  if(op==='mood'){$('#memo').value+=v;return}
  if(op==='memo'||op==='tape'||op==='clip')return add({kind:op==='clip'?'':op,text:op==='clip'?'📎':$('#memo').value||'♡',w:op==='clip'?12:44,font:0,color:'#302441'})
@@ -306,7 +383,7 @@ async function action(a){
   ;[o.from,o.to]=[[day,day],[mon,shift(mon,6)],[first(day),shift(next(day),-1)],[yr()+'-01-01',yr()+'-12-31']][v];return props()
  }
  if(op==='fav'){const f=draft.favs||[];draft.favs=f.includes(o.emoji)?f.filter(n=>n!==o.emoji):[o.emoji,...f];return props()}
- if(op==='clone')return add({...o,x:50,y:50,lock:false})
+ if(op==='clone'){const copy={...o,lock:false};delete copy.x;delete copy.y;return add(copy)}
  if(op==='mirror'||op==='lock')o[op]=!o[op]
  if(['delete','up','down'].includes(op)){draft.items.splice(selected,1);selected=op==='delete'?-1:op==='up'?draft.items.push(o)-1:(draft.items.unshift(o),0)}
  repaint()
@@ -383,8 +460,9 @@ document.addEventListener('click',ev=>{
 },true)
 window.addEventListener('beforeunload',ev=>{if(editing&&undo.length){ev.preventDefault();ev.returnValue=true}})
 function start(){closed=get('start')==='cover';if(closed||location.search.includes('studio=1'))tab='book'
+ if(tab==='book'&&!closed&&get('start')!=='last'){welcoming=closed=!matchMedia('(prefers-reduced-motion: reduce)').matches}
  if(get('start')==='last'&&/^\d{4}-\d\d-\d\d$/.test(get('lastDay')))day=get('lastDay')}
-return {sync,bookView,paintPages,bindingColor:()=>style().hide,changeBinding:async v=>{if(available&&db.years?.[yr()])await commit({...db,years:{...db.years,[yr()]:{...style(),hide:v}}})},mount,decorate,settingsCard,mail,start,editing:()=>editing,closed:()=>closed,reset:()=>closed=false,
+return {sync,bookView,paintPages,sheet,sheetTools,enter,bindingColor:()=>style().hide,changeBinding:async v=>{if(available&&db.years?.[yr()])await commit({...db,years:{...db.years,[yr()]:{...style(),hide:v}}})},mount,decorate,settingsCard,mail,start,editing:()=>editing,closed:()=>closed,reset:()=>{closed=false;welcoming=false;clearTimeout(openingTimer)},
  tools:(d,right)=>previewing()?'':'<span class="artTools">'+btn('mark:'+d,db.marks?.includes(d)?'★':'☆')+btn(right?'edit:right':'edit','✎ Decorar')+'</span>',close:()=>previewing()?'':btn('close','Cerrar libro')}
 
 })()
