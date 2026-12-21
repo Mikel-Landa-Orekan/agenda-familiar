@@ -205,17 +205,116 @@ function home(){
  (change?'<article><small>Próximo cambio</small>'+button('day:'+change,format(change)+' · '+person(data.days[change].custody.status))+'</article>':'')+
  (events.length?'<article><h2>Próximos planes</h2>'+events.map(d=>button('day:'+d,'<small>'+format(d)+'</small>'+e(['birthday','extra'].map(k=>scopes().includes(k)&&data.days[d][k]).filter(Boolean).join(' · ')),'row')).join('')+'</article>':'')
 }
+// Same meal and overnight bands as familyDayView in Sarriguren Center.
+// Values describe visual presence, not elapsed clock time.
+function share(c){
+ if(!c||c.status==='pending')return null
+ if(c.status==='other')return [0,0,100]
+ const slots=['breakfast','lunch','snack','dinner','night']
+ const edge=[0,15,45,60,85,100]
+ const ids=slots.flatMap((name,i)=>(i===4?c.overnight===true:c.meals?.includes(name))?[i]:[])
+ if(!ids.length)return null
+ return [edge[ids[0]],edge[ids.at(-1)+1],c.overnight==null?85:100]
+}
+function portions(c){
+ const span=share(c)
+ if(!span)return [[0,100,c?'pending':'missing']]
+ const [a,b,last]=span
+ return [[0,a,'other'],[a,b,'father'],[b,last,'other'],[last,100,'pending']].filter(([lo,hi])=>hi>lo)
+}
+function shareText(c){
+ const list=portions(c),labels={father:'Papá',other:'Mamá',pending:'Por acordar',missing:'Sin datos'}
+ return ['father','other','pending','missing'].flatMap(k=>{
+  const n=list.reduce((sum,[a,b,key])=>sum+(key===k?b-a:0),0)
+  return n?[labels[k]+' '+n+' %']:[]
+ }).join(' · ')
+}
+// Clip a unit square by x+y so the painted area equals the percentage.
+function diagonal(lo,hi){
+ const cut=p=>p<=50?Math.sqrt(p/50):2-Math.sqrt((100-p)/50)
+ let shape=[[0,0],[1,0],[1,1],[0,1]]
+ for(const [edge,dir] of [[cut(lo),1],[cut(hi),-1]]){
+  const next=[]
+  shape.forEach((v,i)=>{
+   const w=shape[(i+1)%shape.length],d=p=>dir*(p[0]+p[1]-edge),a=d(v),b=d(w)
+   if(a>=0)next.push(v)
+   if((a>=0)!==(b>=0))next.push(v.map((x,j)=>x+(w[j]-x)*a/(a-b)))
+  })
+  shape=next
+ }
+ return shape
+}
+function paintDay(c){
+ if(!c||!share(c))return ''
+ return '<svg aria-hidden="true" viewBox="0 0 100 100" preserveAspectRatio="none">'+portions(c).map(([a,b,key])=>'<polygon fill="'+fills[tone(key)]+'" points="'+diagonal(a,b).map(([x,y])=>[100*x,100*y].join(',')).join(' ')+'"/>').join('')+'</svg>'
+}
 function calendar(){
  let d=first(day),offset=(new Date(d+'T12:00:00').getDay()+6)%7
- let html='<article class="month"><div class="monthTitle"><h2>'+format(d,{month:'long',year:'numeric'})+'</h2>'+button('annual','PDF · Año '+day.slice(0,4))+'</div>'+picker()+'<div class="grid">'+[...'LMXJVSD'].map(v=>'<b>'+v+'</b>').join('')+'<span></span>'.repeat(offset)
+ let html='<article class="month"><div class="monthTitle"><h2>'+format(d,{month:'long',year:'numeric'})+'</h2>'+button('annual','PDF · Año '+day.slice(0,4))+'</div>'+picker()+(scopes().includes('custody')&&data.days[day]?.custody?'<p class="shareText" aria-live="polite">'+shareText(data.days[day].custody)+'</p>':'')+'<div class="grid">'+[...'LMXJVSD'].map(v=>'<b>'+v+'</b>').join('')+'<span></span>'.repeat(offset)
  for(;first(d)===first(day);d=shift(d,1)){
   const item=data.days[d],status=scopes().includes('custody')&&item?.custody?.status
-  html+=button('pick:'+d,Number(d.slice(8))+'<small>'+scopes().filter(k=>k!=='custody'&&item?.[k]&&!(k==='school'&&item[k]==='Día lectivo')).map(k=>glyph[k]).join('')+'</small>',[scopes().includes('custody')?tone(status):'',d===today()?'today':'',d===day?'chosen':''].join(' '))
+  html+=button('pick:'+d,(status?paintDay(item.custody):'')+Number(d.slice(8))+'<small>'+scopes().filter(k=>k!=='custody'&&item?.[k]&&!(k==='school'&&item[k]==='Día lectivo')).map(k=>glyph[k]).join('')+'</small>',[scopes().includes('custody')?tone(status&&!share(item.custody)?'pending':status):'',d===today()?'today':'',d===day?'chosen':''].join(' '))
  }
  return html+'</div>'+legend()+'</article><article><h2>'+format(day)+'</h2>'+notes(day)+controls()+'</article>'
 }
+function leaf(d,right=false){
+ return '<div class="leaf'+(right?' right':'')+'"><h1>'+format(d)+'</h1><div class="writing">'+notes(d)+'</div></div>'
+}
 function book(){
- return '<div class="bookbar"><input aria-label="Fecha" type="date" min="2020-01-01" max="2198-12-31" id="day" value="'+day+'">'+button('now','Hoy')+controls()+'</div><section class="cover"><div class="leaf"><h1>'+format(day)+'</h1>'+notes(day)+'</div><div class="leaf right"><h1>'+format(shift(day,1))+'</h1>'+notes(shift(day,1))+'</div><div class="pageTurn">'+button('prev','‹ Anterior')+button('next','Siguiente ›')+'</div></section>'
+ const bar='<div class="bookbar"><label><span>'+day.slice(0,4)+' <sup>⌄</sup></span><input aria-label="Elegir fecha" type="date" min="2020-01-01" max="2198-12-31" id="day" value="'+day+'"></label>'+button('now','Hoy')+controls()+'</div>'
+ return '<section class="cover">'+bar+'<div class="spread">'+leaf(day)+leaf(shift(day,1),true)+'</div><div class="pageTurn">'+button('prev','‹ Anterior')+button('next','Siguiente ›')+'</div></section>'
+}
+// Move the crease from the lower outer corner. The back is reflected
+// across it, revealing the next page continuously, including on reverse.
+async function flip(n){
+ const stage=$('.spread')
+ if(!stage||matchMedia('(prefers-reduced-motion: reduce)').matches)return
+ const wide=matchMedia('(min-width:800px)').matches
+ const w=stage.clientWidth/(wide?2:1),h=stage.clientHeight
+ if(!w||!h)return
+ const left=wide?w:0,backwards=n<0
+ const target=document.createElement('div')
+ target.className='turn-target'
+ target.innerHTML=leaf(day)+leaf(shift(day,1),true)
+ target.inert=true
+ const original=stage.querySelectorAll('.leaf')
+ const top=backwards?target.children[wide?1:0]:original[wide?1:0]
+ const under=backwards?original[0]:target.children[0]
+ const back=document.createElement('div')
+ back.className='turn-back'
+ if(wide)back.append(under.cloneNode(true))
+ const shade=document.createElement('div')
+ shade.className='turn-shade'
+ stage.append(target,back,shade)
+ const fixed=wide?(backwards?target.children[0]:original[0]):null
+ if(fixed)fixed.style.zIndex='2'
+ top.style.zIndex='3'
+ back.style.left=left+'px'
+ back.style.width=w+'px'
+ const duration=820
+ await new Promise(resolve=>{
+  let start
+  function frame(t){
+   start??=t
+   const raw=Math.min(1,(t-start)/duration)
+   const f=backwards?1-raw:raw
+   const p=f*f*(3-2*f),bend=Math.sin(p*Math.PI)
+   const x=w*(1-p),slope=.16*w/h*bend
+   const x1=x+slope*h*.55,x2=x-slope*h*.45
+   const den=1+slope*slope,a=(1-slope*slope)/den,b=2*slope/den
+   top.style.clipPath='polygon(0 0,'+x1+'px 0,'+x2+'px 100%,0 100%)'
+   back.style.clipPath='polygon('+x1+'px 0,100% 0,100% 100%,'+x2+'px 100%)'
+   back.style.transform='matrix('+[-a,-b,-b,a,2*x1/den,2*slope*x1/den].join(',')+')'
+   const angle=90+Math.atan(slope)*180/Math.PI
+   const pos=x1-slope*h/2
+   back.style.background='linear-gradient('+angle+'deg,#a18563 '+pos+'px,#fffbed '+(pos+18)+'px,#f1e6ce '+(pos+53)+'px,#e6d9be)'
+   shade.style.opacity=String(bend)
+   shade.style.background='linear-gradient('+angle+'deg,transparent '+(left+pos-10)+'px,#55351742 '+(left+pos)+'px,transparent '+(left+pos+55)+'px)'
+   if(raw<1&&stage.isConnected)requestAnimationFrame(frame)
+   else resolve()
+  }
+  requestAnimationFrame(frame)
+ })
 }
 // The same A4 artwork is used for preview, printing and download.
 const fills={father:'#c9ebda',other:'#ffe0c2',pending:'#c9ced2',plain:'#ffffff',missing:'#f6f5f2'}
@@ -251,6 +350,13 @@ async function annual(){
    if(first(s)!==d){box(px+1,py+1,97,72,'#fafaf9');continue}
    const item=r.days[s],kind=show?tone(item?.custody?.status):item?'plain':'missing'
    box(px+1,py+1,97,72,fills[kind])
+   if(show&&item?.custody){
+    for(const [a,b,k] of portions(item.custody)){
+     c.beginPath()
+     for(const [u,v] of diagonal(a,b))c.lineTo(px+1+97*u,py+1+72*v)
+     c.closePath();c.fillStyle=fills[tone(k)];c.fill()
+    }
+   }
    if(!item){write('–',px+49,py+35,25,'#929da0');continue}
    const badges=Object.keys(events).filter(k=>visible.includes(k)&&item[k]&&!(k==='school'&&item[k]==='Día lectivo')&&!(k==='work'&&item[k]==='Fin de semana habitual'))
    write(Number(s.slice(-2)),px+49,py+(badges.length?24:37),34,kind==='missing'?'#879294':'#19393e')
@@ -395,13 +501,19 @@ async function act(a){
  if(op==='now')day=today()
  if(op==='next'||op==='prev'){
    const n=op==='next'?1:-1
-   day=tab==='calendar'?next(day,n):shift(day,n*(matchMedia('(min-width:800px)').matches?2:1))
-   if(day<'2020-01-01'||day>'2198-12-31')day=today()
-   if(tab==='book'&&!matchMedia('(prefers-reduced-motion: reduce)').matches){
-    const sheet=$('.leaf'+(n>0&&matchMedia('(min-width:800px)').matches?'.right':''))
-    if(sheet){const frames=Array.from({length:25},(_,i)=>{const a=i/24;return {transform:'perspective(1100px) rotateY('+(-n*a*88)+'deg) skewY('+n*5*Math.sin(Math.PI*a)+'deg)',filter:'brightness('+(1-.23*a)+')',transformOrigin:n>0?'left':'right'}})
-     await sheet.animate(frames,{duration:530,easing:'ease-in'}).finished}
+   const target=tab==='calendar'?next(day,n):shift(day,n*(matchMedia('(min-width:800px)').matches?2:1))
+   if(target<'2020-01-01'||target>'2198-12-31')return
+   if(tab==='book'){
+    if(!data.days[target]||!data.days[shift(target,1)]){
+     const result=await api('read',{from:first(target),to:shift(next(target),30)})
+     if(!data)return
+     data=result
+    }
+    day=target
+    try{await flip(n)}finally{if(data)render()}
+    return
    }
+   day=target
  }
  if(tab==='book'&&['prev','next','day'].includes(op))window.scrollTo(0,0)
  if(['pick','prev','next','day'].includes(op)&&data?.days[day]&&data.days[shift(day,1)]&&tab!=='calendar'){render();return}
@@ -419,9 +531,9 @@ document.addEventListener('change',ev=>{
  if(t.id==='day'&&t.value&&t.validity.valid){day=t.value;run(load)}
  if(t.dataset.scope)save('hide',[...document.querySelectorAll('[data-scope]:not(:checked)')].map(x=>x.dataset.scope).join(','))
 })
-let x
-app.ontouchstart=ev=>{x=ev.touches[0].clientX}
-app.ontouchend=ev=>{const dx=ev.changedTouches[0].clientX-x;if(['book','calendar'].includes(tab)&&data&&Math.abs(dx)>85)run(()=>act(dx<0?'next':'prev'))}
+let x,y
+app.ontouchstart=ev=>{x=ev.touches[0].clientX;y=ev.touches[0].clientY}
+app.ontouchend=ev=>{const dx=ev.changedTouches[0].clientX-x;if(['book','calendar'].includes(tab)&&data&&Math.abs(dx)>65&&Math.abs(dx)>Math.abs(ev.changedTouches[0].clientY-y)*1.4)run(()=>act(dx<0?'next':'prev'))}
 addEventListener('beforeinstallprompt',ev=>{ev.preventDefault();install=ev;syncInstall()})
 addEventListener('appinstalled',()=>{installed=true;syncInstall()})
 addEventListener('offline',()=>{if(token){seq++;data=null;modal.close();app.innerHTML='<article>Sin conexión. La agenda necesita Internet.</article>';$('nav').innerHTML=''}})
