@@ -170,3 +170,9 @@ header #views{display:inline-flex;align-items:center;gap:4px;border:1px solid #f
 
 .grid button.pending:not(.chosen):not(:focus-visible):not(:hover){opacity:.24;box-shadow:none}
 .keyline i.pending{opacity:.3;border:1px dashed currentColor}
+
+#childColors{font-size:14px;padding:8px 0}
+#childColors summary{cursor:pointer;font-weight:600}
+#childColors div{display:grid;grid-template-columns:1.4fr 1fr 1fr;gap:6px;align-items:center;text-align:center}
+#childColors input{width:100%;height:34px;padding:2px}
+#childColors select{width:100%;margin:8px 0}
