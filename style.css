@@ -160,3 +160,7 @@ header #views{display:inline-flex;align-items:center;gap:4px;border:1px solid #f
 
 .keyline .school{background:radial-gradient(circle at 1.5px 1.5px,var(--a,#c9ebda) 1px,transparent 1.15px),radial-gradient(circle at 4.5px 4.5px,var(--b,#ffe0c2) 1px,transparent 1.15px),white;background-size:6px 6px;border:1px solid #ddd}
 .keyline.both .school,.keyline.father .school{--b:#c9ebda}.keyline.other .school{--a:#ffe0c2}
+
+.grid button.provisional{filter:grayscale(1)}
+.grid button.provisional::after{content:"";position:absolute;inset:0;z-index:-1;background:repeating-linear-gradient(135deg,#5552 0 1.4px,transparent 1.4px 6px),#ffffff59;pointer-events:none}
+.draft-key{display:block;text-align:center;margin-top:6px;color:#565656}

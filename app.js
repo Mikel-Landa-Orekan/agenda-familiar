@@ -42,7 +42,15 @@ const opt=(values,value)=>Object.entries(values).map(([v,n])=>'<option value="'+
 function flash(t){$('#notice').textContent=t;clearTimeout(flash.t);flash.t=setTimeout(()=>$('#notice').textContent='',4700)}
 async function api(op,p={},auth=token){
  const r=await fetch(base,{method:'POST',headers:{apikey,'content-type':'application/json'},cache:'no-store',body:JSON.stringify({op,p,token:auth}),signal:AbortSignal.timeout?.(18000)})
- const j=await r.json();if(!r.ok)throw Object.assign(Error(j.code==='P0001'?j.message:'No se pudo completar la operación'),{denied:j.code==='P0001'});return j
+ const j=await r.json();if(!r.ok)throw Object.assign(Error(j.code==='P0001'?j.message:'No se pudo completar la operación'),{denied:j.code==='P0001'})
+ // Una edición puntual del móvil puede sustituir el objeto de custodia del día.
+ if(op==='read'&&j.days){
+  for(const [id,start,end] of [['summer','2027-07-01','2027-08-31'],['winter','2027-11-26','2027-12-31']]){
+   const rows=Object.entries(j.days).filter(([date,v])=>date>=start&&date<=end&&v.custody)
+   if(rows.some(([,v])=>v.custody.provisional===id))for(const [,v] of rows)v.custody.provisional=id
+  }
+ }
+ return j
 }
 const standalone=()=>navigator.standalone===true||matchMedia('(display-mode: standalone)').matches
 const ios=/iPad|iPhone|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1)
@@ -176,7 +184,7 @@ function custodyText(o,date){
 }
 function describe(k,o,d){
  if(!o)return ''
- if(k==='custody')return custodyText(o,d)
+ if(k==='custody')return (o.provisional?'Custodia provisional. ':'')+custodyText(o,d)
  const child=role()==='child'
  const when=(d===today()?'Hoy, '+format(d,{weekday:'long'})+', ':'El '+format(d,{weekday:'long'})+' ')
  if(k==='school'){
@@ -228,7 +236,7 @@ function home(){
  const change=scopes().includes('custody')&&now&&days.find(d=>data.days[d].custody?.status!==now.status)
  let events=days.filter(d=>['birthday','extra'].some(k=>scopes().includes(k)&&data.days[d][k])).slice(0,4)
  return '<section class="hero"><small>'+e(previewing()?modes[preview]:data.name)+' · '+format(day,{year:'numeric'})+'</small><h1>'+format(day)+'</h1><div class="sun">☀</div>'+button('calendar','Ver calendario →')+'</section><article>'+notes(day)+controls()+'</article>'+
- (change?'<article><small>Próximo cambio</small>'+button('day:'+change,format(change)+' · '+person(data.days[change].custody.status))+'</article>':'')+
+ (change?'<article><small>Próximo cambio</small>'+button('day:'+change,format(change)+' · '+person(data.days[change].custody.status)+(data.days[change].custody.provisional?' · Provisional':''))+'</article>':'')+
  (events.length?'<article><h2>Próximos planes</h2>'+events.map(d=>button('day:'+d,'<small>'+format(d)+'</small>'+e(['birthday','extra'].map(k=>scopes().includes(k)&&data.days[d][k]).filter(Boolean).join(' · ')),'row')).join('')+'</article>':'')
 }
 // Same meal and overnight bands as familyDayView in Sarriguren Center.
@@ -336,9 +344,9 @@ function calendar(){
  let html='<article class="month"><div class="monthTitle"><h2>'+format(d,{month:'long',year:'numeric'})+'</h2>'+button('annual','PDF · Año '+day.slice(0,4))+'</div>'+picker()+(scopes().includes('custody')&&data.days[day]?.custody?'<p class="shareText" aria-live="polite">'+shareText(data.days[day].custody,scopes().includes('school')&&data.days[day].school)+'</p>':'')+'<div class="grid">'+[...'LMXJVSD'].map(v=>'<b>'+v+'</b>').join('')+'<span></span>'.repeat(offset)
  for(;first(d)===first(day);d=shift(d,1)){
   const item=data.days[d],status=scopes().includes('custody')&&item?.custody?.status
-  html+=button('pick:'+d,(status?paintDay(item.custody,scopes().includes('school')&&item.school,d):'')+Number(d.slice(8))+'<small>'+scopes().filter(k=>k!=='custody'&&item?.[k]&&!(k==='school'&&item[k]==='Día lectivo')).map(k=>glyph[k]).join('')+'</small>',[scopes().includes('custody')?tone(status&&!share(item.custody)?'pending':status):'',d===today()?'today':'',d===day?'chosen':''].join(' '))
+  html+=button('pick:'+d,(status?paintDay(item.custody,scopes().includes('school')&&item.school,d):'')+Number(d.slice(8))+'<small>'+scopes().filter(k=>k!=='custody'&&item?.[k]&&!(k==='school'&&item[k]==='Día lectivo')).map(k=>glyph[k]).join('')+'</small>',[status&&item.custody.provisional?'provisional':'',scopes().includes('custody')?tone(status&&!share(item.custody)?'pending':status):'',d===today()?'today':'',d===day?'chosen':''].join(' '))
  }
- return html+'</div>'+legend()+'</article><article><h2>'+format(day)+'</h2>'+notes(day)+controls()+'</article>'
+ return html+'</div>'+legend()+(scopes().includes('custody')&&Object.entries(data.days).some(([d,v])=>first(d)===first(day)&&v.custody?.provisional)?'<small class="draft-key">Gris rayado · Custodia provisional</small>':'')+'</article><article><h2>'+format(day)+'</h2>'+notes(day)+controls()+'</article>'
 }
 const landscape=matchMedia('(orientation: landscape)')
 function twoPages(d=day){return landscape.matches&&d<'2198-12-31'}
@@ -516,7 +524,7 @@ async function annual(){
  const show=visible.includes('custody'),brand=own&&!previewing()?'#145752':'#733858'
  box(0,0,2970,2100,'#ffffff')
  write(previewing()?'Los días de Nerea':title,70,72,61,brand,'left',700)
- write('Calendario familiar  /  '+year,2900,72,49,brand,'right')
+ write((show&&Object.values(r.days).some(d=>d.custody?.provisional)?'Gris rayado · Custodia provisional     ':'')+'Calendario familiar  /  '+year,2900,72,49,brand,'right')
  const events={school:['C','Día escolar especial o sin clase','#22559b'],work:['T','Anotación laboral','#674494'],birthday:['★','Cumpleaños','#9c5412'],extra:['E','Extraescolar','#a33956']}
  for(let m=0;m<12;m++){
   const x=70+(m%4)*712,y=150+Math.floor(m/4)*589
@@ -531,6 +539,8 @@ async function annual(){
    const px=x+i%7*99,py=y+111+Math.floor(i/7)*74,s=shift(d,i-offset)
    if(first(s)!==d){box(px+1,py+1,97,72,'#fafaf9');continue}
    const item=r.days[s],kind=show?tone(item?.custody?.status):item?'plain':'missing'
+   const draft=show&&item?.custody?.provisional
+   if(draft){c.save();c.filter='grayscale(100%)'}
    box(px+1,py+1,97,72,fills[kind])
    if(show&&item?.custody){
     for(const [a,b,k] of portions(item.custody,visible.includes('school')&&item.school)){
@@ -538,6 +548,12 @@ async function annual(){
      for(const [u,v] of diagonal(a,b))c.lineTo(px+1+97*u,py+1+72*v)
      c.closePath();c.fillStyle=k==='school'?(dots[schoolOwner(item.custody)]||'white'):fills[tone(k)];c.fill()
     }
+   }
+   if(draft){
+    c.restore();c.save();c.fillStyle='rgba(255,255,255,.32)';c.fillRect(px+1,py+1,97,72)
+    c.beginPath();c.rect(px+1,py+1,97,72);c.clip();c.beginPath()
+    for(let j=-70;j<100;j+=14){c.moveTo(px+j,py+73);c.lineTo(px+j+72,py+1)}
+    c.lineWidth=2;c.strokeStyle='#66666644';c.stroke();c.restore()
    }
    if(!item){write('–',px+49,py+35,25,'#929da0');continue}
    const badges=Object.keys(events).filter(k=>visible.includes(k)&&item[k]&&!(k==='school'&&item[k]==='Día lectivo')&&!(k==='work'&&item[k]==='Fin de semana habitual'))
