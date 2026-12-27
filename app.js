@@ -219,7 +219,7 @@ function keys(){
  if(group!=='other')pairs.push(['father','Con papá'])
  if(group!=='father')pairs.push(['other','Con mamá'])
  if(group!=='both')pairs.push(['plain',group==='father'?'Con mamá':'Con papá'])
- return [...pairs,...(scopes().includes('school')?[['school','Colegio · mismo custodio']]:[]),['pending','? Por asignar'],['missing','Sin datos']]
+ return [...pairs,...(scopes().includes('school')?[['school','Colegio · mismo custodio']]:[]),['pending','Tenue · Por asignar'],['missing','Sin datos']]
 }
 function legend(){return scopes().includes('custody')?'<div class="keyline '+palette()+'">'+keys().map(([cls,label])=>'<span><i class="'+cls+'"></i>'+label+'</span>').join('')+'</div>':''}
 
@@ -333,6 +333,9 @@ function schoolOwner(c){
  const owner=has('breakfast')?'father':'other'
  return tone(owner)==='plain'?null:owner
 }
+function striped(c,school){
+ return c?.provisional&&c.status!=='pending'&&portions(c,school).some(([, ,k])=>(k==='father'||k==='other')&&tone(k)!=='plain')
+}
 function paintDay(c,school,date){
  if(!c||c.status==='pending'||(!share(c)&&school!=='Día lectivo'))return ''
  const owner=schoolOwner(c),one=fills[owner],two=one,id='dots-'+date
@@ -344,7 +347,7 @@ function calendar(){
  let html='<article class="month"><div class="monthTitle"><h2>'+format(d,{month:'long',year:'numeric'})+(scopes().includes('custody')&&Object.entries(data.days).some(([date,v])=>first(date)===first(day)&&v.custody?.provisional)?'<small style="text-transform:none"> (provisional)</small>':'')+'</h2>'+button('annual','PDF · Año '+day.slice(0,4))+'</div>'+picker()+(scopes().includes('custody')&&data.days[day]?.custody?'<p class="shareText" aria-live="polite">'+shareText(data.days[day].custody,scopes().includes('school')&&data.days[day].school)+'</p>':'')+'<div class="grid">'+[...'LMXJVSD'].map(v=>'<b>'+v+'</b>').join('')+'<span></span>'.repeat(offset)
  for(;first(d)===first(day);d=shift(d,1)){
   const item=data.days[d],status=scopes().includes('custody')&&item?.custody?.status
-  html+=button('pick:'+d,(status?paintDay(item.custody,scopes().includes('school')&&item.school,d):'')+Number(d.slice(8))+'<small>'+(status==='pending'?'? ': '')+(status&&item.custody.holiday?.length?'F ':'')+scopes().filter(k=>k!=='custody'&&item?.[k]&&!(k==='school'&&item[k]==='Día lectivo')).map(k=>glyph[k]).join('')+'</small>',[status&&status!=='pending'&&item.custody.provisional?'provisional':'',scopes().includes('custody')?tone(status&&!share(item.custody)?'pending':status):'',d===today()?'today':'',d===day?'chosen':''].join(' '))
+  html+=button('pick:'+d,(status?paintDay(item.custody,scopes().includes('school')&&item.school,d):'')+Number(d.slice(8))+'<small>'+(status==='pending'?'? ': '')+(status&&item.custody.holiday?.length?'F ':'')+scopes().filter(k=>k!=='custody'&&item?.[k]&&!(k==='school'&&item[k]==='Día lectivo')).map(k=>glyph[k]).join('')+'</small>',[status&&striped(item.custody,scopes().includes('school')&&item.school)?'provisional':'',scopes().includes('custody')?tone(status&&!share(item.custody)?'pending':status):'',d===today()?'today':'',d===day?'chosen':''].join(' '))
  }
  return html+'</div>'+legend()+(scopes().includes('custody')&&Object.entries(data.days).some(([d,v])=>first(d)===first(day)&&v.custody?.provisional)?'<small class="draft-key">Gris rayado · Custodia provisional</small>':'')+'</article><article><h2>'+format(day)+'</h2>'+notes(day)+controls()+'</article>'
 }
@@ -540,7 +543,7 @@ async function annual(){
    const px=x+i%7*99,py=y+111+Math.floor(i/7)*74,s=shift(d,i-offset)
    if(first(s)!==d){box(px+1,py+1,97,72,'#fafaf9');continue}
    const item=r.days[s],kind=show?tone(item?.custody?.status):item?'plain':'missing'
-   const draft=show&&item?.custody?.provisional&&kind!=='pending'
+   const draft=show&&striped(item?.custody,visible.includes('school')&&item?.school)
    if(draft){c.save();c.filter='grayscale(100%)'}
    box(px+1,py+1,97,72,fills[kind])
    if(show&&item?.custody&&kind!=='pending'){
@@ -558,8 +561,8 @@ async function annual(){
    }
    if(!item){write('–',px+49,py+35,25,'#929da0');continue}
    const badges=Object.keys(events).filter(k=>visible.includes(k)&&item[k]&&!(k==='school'&&item[k]==='Día lectivo')&&!(k==='work'&&item[k]==='Fin de semana habitual'))
-   write(Number(s.slice(-2))+(kind==='pending'?' ?':''),px+49,py+(badges.length?24:37),34,kind==='pending'?'#333333':kind==='missing'?'#879294':show&&item.custody?.holiday?.length?'#aa3434':'#19393e')
-   badges.forEach((k,j)=>write(events[k][0],px+49+(j-(badges.length-1)/2)*22,py+56,21,kind==='pending'?'#555555':events[k][2]))
+   write(Number(s.slice(-2))+(kind==='pending'?' ?':''),px+49,py+(badges.length?24:37),34,kind==='pending'?'#c9c9c9':kind==='missing'?'#879294':show&&item.custody?.holiday?.length?'#aa3434':'#19393e')
+   badges.forEach((k,j)=>write(events[k][0],px+49+(j-(badges.length-1)/2)*22,py+56,21,kind==='pending'?'#cecece':events[k][2]))
   }
  }
  if(show)keys().forEach(([k,label],i)=>{const x=70+i*500;box(x,1935,42,38,'#a5b3b0');box(x+2,1937,38,34,k==='school'?dots[palette()==='other'?'other':'father']:fills[k]);write(label,x+60,1955,30,brand,'left')})
