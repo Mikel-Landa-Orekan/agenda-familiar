@@ -151,7 +151,7 @@ function hour(t){
  const names=['doce','una','dos','tres','cuatro','cinco','seis','siete','ocho','nueve','diez','once']
  return (h%12===1?'la ':'las ')+names[h%12]+({0:'',15:' y cuarto',30:' y media',45:' y cuarenta y cinco'})[m]+(h<6?' de la madrugada':h<12?' de la mañana':h<13?' del mediodía':h<21?' de la tarde':' de la noche')
 }
-function custodyText(o){
+function custodyText(o,date){
  const child=role()==='child',mom=role()==='mother',parent=user()
  const who=parent?'contigo':'con papá',lines=[]
  if(o.status==='pending')return 'Todavía falta acordar con quién estará Nerea este día.'.replace('estará Nerea',child?'estarás':'estará Nerea')
@@ -164,7 +164,8 @@ function custodyText(o){
    const meals=['breakfast','lunch','snack','dinner'].flatMap((m,i)=>o.meals.includes(m)?[verbs[i]]:[])
    if(meals.length)lines.push(cap((child||lines.length?'':'Nerea ')+words.format(meals))+' '+who+'.')
   }
-  if(o.delivery)lines.push((parent?'Llevas a Nerea':child?'Papá te lleva':'Papá lleva a Nerea')+' de vuelta a '+hour(o.delivery)+'.')
+  if(o.delivery&&o.meals?.includes('breakfast')&&o.delivery<'11:00'&&data.days[date]?.school==='Día lectivo')lines.push((parent?'Llevas a Nerea':child?'Papá te lleva':'Papá lleva a Nerea')+' al colegio a '+hour(o.delivery)+'.')
+  else if(o.delivery)lines.push((parent?'Llevas a Nerea':child?'Papá te lleva':'Papá lleva a Nerea')+' de vuelta a '+hour(o.delivery)+'.')
   if(o.overnight)lines.push('Esta noche '+(child?'duermes':lines.length?'duerme':'Nerea duerme')+' '+who+'.')
   if(o.confirmed===false)lines.push('El horario está pendiente de confirmar.')
  }
@@ -173,7 +174,7 @@ function custodyText(o){
 }
 function describe(k,o,d){
  if(!o)return ''
- if(k==='custody')return custodyText(o)
+ if(k==='custody')return custodyText(o,d)
  const child=role()==='child'
  const when=(d===today()?'Hoy, '+format(d,{weekday:'long'})+', ':'El '+format(d,{weekday:'long'})+' ')
  if(k==='school'){
@@ -208,9 +209,9 @@ function keys(){
  if(group!=='other')pairs.push(['father','Con papá'])
  if(group!=='father')pairs.push(['other','Con mamá'])
  if(group!=='both')pairs.push(['plain',group==='father'?'Con mamá':'Con papá'])
- return [...pairs,['pending','Por acordar'],['missing','Sin datos']]
+ return [...pairs,...(scopes().includes('school')?[['school','Colegio']]:[]),['pending','Por acordar'],['missing','Sin datos']]
 }
-function legend(){return scopes().includes('custody')?'<div class="keyline">'+keys().map(([cls,label])=>'<span><i class="'+cls+'"></i>'+label+'</span>').join('')+'</div>':''}
+function legend(){return scopes().includes('custody')?'<div class="keyline '+palette()+'">'+keys().map(([cls,label])=>'<span><i class="'+cls+'"></i>'+label+'</span>').join('')+'</div>':''}
 
 function notes(d){
  const info=data.days[d];if(!info)return '<p>Sin planificación disponible para esta fecha.</p>'
@@ -239,17 +240,55 @@ function share(c){
  if(!ids.length)return null
  return [edge[ids[0]],edge[ids.at(-1)+1],c.overnight==null?85:100]
 }
-function portions(c){
+// Minutes of a civil day. The school interval replaces custody only on confirmed class days.
+function schoolPortions(c){
+ const meals=c.meals||[],father=c.status==='father'
+ const has=m=>father&&meals.includes(m)
+ const minutes=(value,fallback)=>{
+  if(!/^([01]\d|2[0-3]):[0-5]\d$/.test(value||''))return fallback
+  const [h,m]=value.split(':').map(Number)
+  return 60*h+m
+ }
+ const arrival=minutes(c.transfer?.delivery||c.delivery,495)
+ const start=has('breakfast')&&arrival>=360&&arrival<=600?arrival:495
+ const pickup=minutes(c.transfer?.pickup||c.pickup,870)
+ const end=has('lunch')&&pickup>=720&&pickup<=960?pickup:870
+ const handoff=arrival>=end&&arrival<1440?arrival:0
+ const segments=[]
+ function add(from,to,key){
+  if(to<=from)return
+  const part=segments.at(-1)
+  if(part&&part[2]===key)part[1]=to/14.4
+  else segments.push([from/14.4,to/14.4,key])
+ }
+ const owner=m=>c.status==='pending'?'pending':has(m)?'father':'other'
+ add(0,start,owner('breakfast'))
+ add(start,end,'school')
+ if(handoff&&father&&c.overnight===false&&meals.some(m=>m!=='breakfast')){
+  const begin=has('lunch')?end:has('snack')?1080:1260
+  add(end,Math.min(begin,handoff),'other')
+  add(begin,handoff,'father')
+  add(handoff,1440,'other')
+ }else{
+  add(end,1080,owner('lunch'))
+  add(1080,1260,owner('snack'))
+  add(1260,1320,owner('dinner'))
+  add(1320,1440,c.status==='pending'||father&&c.overnight==null?'pending':father&&c.overnight?'father':'other')
+ }
+ return segments
+}
+function portions(c,school){
+ if(c&&school==='Día lectivo')return schoolPortions(c)
  const span=share(c)
  if(!span)return [[0,100,c?'pending':'missing']]
  const [a,b,last]=span
  return [[0,a,'other'],[a,b,'father'],[b,last,'other'],[last,100,'pending']].filter(([lo,hi])=>hi>lo)
 }
-function shareText(c){
- const list=portions(c),labels={father:'Papá',other:'Mamá',pending:'Por acordar',missing:'Sin datos'}
- return ['father','other','pending','missing'].flatMap(k=>{
+function shareText(c,school){
+ const list=portions(c,school),labels={school:'Colegio',father:'Papá',other:'Mamá',pending:'Por acordar',missing:'Sin datos'}
+ return ['father','other','school','pending','missing'].flatMap(k=>{
   const n=list.reduce((sum,[a,b,key])=>sum+(key===k?b-a:0),0)
-  return n?[labels[k]+' '+n+' %']:[]
+  return n?[labels[k]+' '+Number(n.toFixed(1)).toLocaleString('es-ES')+' %']:[]
  }).join(' · ')
 }
 // Clip a unit square by x+y so the painted area equals the percentage.
@@ -267,16 +306,22 @@ function diagonal(lo,hi){
  }
  return shape
 }
-function paintDay(c){
- if(!c||!share(c))return ''
- return '<svg aria-hidden="true" viewBox="0 0 100 100" preserveAspectRatio="none">'+portions(c).map(([a,b,key])=>'<polygon fill="'+fills[tone(key)]+'" points="'+diagonal(a,b).map(([x,y])=>[100*x,100*y].join(',')).join(' ')+'"/>').join('')+'</svg>'
+function dotColors(){
+ const p=palette()
+ return [p==='other'?fills.other:fills.father,p==='father'?fills.father:fills.other]
+}
+function paintDay(c,school,date){
+ if(!c||(!share(c)&&school!=='Día lectivo'))return ''
+ const [one,two]=dotColors(),id='dots-'+date
+ const pattern=school==='Día lectivo'?'<defs><pattern id="'+id+'" width="12" height="12" patternUnits="userSpaceOnUse"><rect width="12" height="12" fill="white"/><circle cx="3" cy="3" r="2.35" fill="'+one+'"/><circle cx="9" cy="9" r="2.35" fill="'+two+'"/></pattern></defs>':''
+ return '<svg aria-hidden="true" viewBox="0 0 100 100" preserveAspectRatio="none">'+pattern+portions(c,school).map(([a,b,key])=>'<polygon fill="'+(key==='school'?'url(#'+id+')':fills[tone(key)])+'" points="'+diagonal(a,b).map(([x,y])=>[100*x,100*y].join(',')).join(' ')+'"/>').join('')+'</svg>'
 }
 function calendar(){
  let d=first(day),offset=(new Date(d+'T12:00:00').getDay()+6)%7
- let html='<article class="month"><div class="monthTitle"><h2>'+format(d,{month:'long',year:'numeric'})+'</h2>'+button('annual','PDF · Año '+day.slice(0,4))+'</div>'+picker()+(scopes().includes('custody')&&data.days[day]?.custody?'<p class="shareText" aria-live="polite">'+shareText(data.days[day].custody)+'</p>':'')+'<div class="grid">'+[...'LMXJVSD'].map(v=>'<b>'+v+'</b>').join('')+'<span></span>'.repeat(offset)
+ let html='<article class="month"><div class="monthTitle"><h2>'+format(d,{month:'long',year:'numeric'})+'</h2>'+button('annual','PDF · Año '+day.slice(0,4))+'</div>'+picker()+(scopes().includes('custody')&&data.days[day]?.custody?'<p class="shareText" aria-live="polite">'+shareText(data.days[day].custody,scopes().includes('school')&&data.days[day].school)+'</p>':'')+'<div class="grid">'+[...'LMXJVSD'].map(v=>'<b>'+v+'</b>').join('')+'<span></span>'.repeat(offset)
  for(;first(d)===first(day);d=shift(d,1)){
   const item=data.days[d],status=scopes().includes('custody')&&item?.custody?.status
-  html+=button('pick:'+d,(status?paintDay(item.custody):'')+Number(d.slice(8))+'<small>'+scopes().filter(k=>k!=='custody'&&item?.[k]&&!(k==='school'&&item[k]==='Día lectivo')).map(k=>glyph[k]).join('')+'</small>',[scopes().includes('custody')?tone(status&&!share(item.custody)?'pending':status):'',d===today()?'today':'',d===day?'chosen':''].join(' '))
+  html+=button('pick:'+d,(status?paintDay(item.custody,scopes().includes('school')&&item.school,d):'')+Number(d.slice(8))+'<small>'+scopes().filter(k=>k!=='custody'&&item?.[k]&&!(k==='school'&&item[k]==='Día lectivo')).map(k=>glyph[k]).join('')+'</small>',[scopes().includes('custody')?tone(status&&!share(item.custody)?'pending':status):'',d===today()?'today':'',d===day?'chosen':''].join(' '))
  }
  return html+'</div>'+legend()+'</article><article><h2>'+format(day)+'</h2>'+notes(day)+controls()+'</article>'
 }
@@ -430,6 +475,14 @@ async function flip(n){
  })
 }
 // The same A4 artwork is used for preview, printing and download.
+function schoolPattern(ctx){
+ const tile=document.createElement('canvas')
+ tile.width=tile.height=10
+ const brush=tile.getContext('2d')
+ brush.fillStyle='#fff';brush.fillRect(0,0,10,10)
+ dotColors().forEach((color,i)=>{brush.fillStyle=color;brush.beginPath();brush.arc(2.5+i*5,2.5+i*5,1.8,0,Math.PI*2);brush.fill()})
+ return ctx.createPattern(tile,'repeat')
+}
 const fills={father:'#c9ebda',other:'#ffe0c2',pending:'#c9ced2',plain:'#ffffff',missing:'#f6f5f2'}
 async function annual(){
  const year=day.slice(0,4)
@@ -440,6 +493,7 @@ async function annual(){
  const canvas=document.createElement('canvas')
  canvas.width=2970;canvas.height=2100
  const c=canvas.getContext('2d')
+ const dots=schoolPattern(c)
  const box=(x,y,w,h,fill)=>{c.fillStyle=fill;c.fillRect(x,y,w,h)}
  const write=(s,x,y,sz,colour='#173b40',align='center',weight=600)=>{
   c.fillStyle=colour;c.font=weight+' '+sz+'px Arial, sans-serif';c.textAlign=align;c.textBaseline='middle';c.fillText(s,x,y)
@@ -464,10 +518,10 @@ async function annual(){
    const item=r.days[s],kind=show?tone(item?.custody?.status):item?'plain':'missing'
    box(px+1,py+1,97,72,fills[kind])
    if(show&&item?.custody){
-    for(const [a,b,k] of portions(item.custody)){
+    for(const [a,b,k] of portions(item.custody,visible.includes('school')&&item.school)){
      c.beginPath()
      for(const [u,v] of diagonal(a,b))c.lineTo(px+1+97*u,py+1+72*v)
-     c.closePath();c.fillStyle=fills[tone(k)];c.fill()
+     c.closePath();c.fillStyle=k==='school'?dots:fills[tone(k)];c.fill()
     }
    }
    if(!item){write('–',px+49,py+35,25,'#929da0');continue}
@@ -476,7 +530,7 @@ async function annual(){
    badges.forEach((k,j)=>write(events[k][0],px+49+(j-(badges.length-1)/2)*22,py+56,21,events[k][2]))
   }
  }
- if(show)keys().forEach(([k,label],i)=>{const x=70+i*465;box(x,1935,42,38,'#a5b3b0');box(x+2,1937,38,34,fills[k]);write(label,x+60,1955,30,brand,'left')})
+ if(show)keys().forEach(([k,label],i)=>{const x=70+i*425;box(x,1935,42,38,'#a5b3b0');box(x+2,1937,38,34,k==='school'?schoolPattern(c):fills[k]);write(label,x+60,1955,30,brand,'left')})
  let pos=70
  for(const [k,[mark,label,color]] of Object.entries(events))if(visible.includes(k)){
   write(mark+'  '+label,pos,2027,28,color,'left');pos+=c.measureText(mark+'  '+label).width+70

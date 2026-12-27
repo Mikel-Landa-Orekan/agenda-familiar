@@ -157,3 +157,6 @@ header #views{display:inline-flex;align-items:center;gap:4px;border:1px solid #f
 .bindingSample span{display:block;color:#194270;background:linear-gradient(90deg,#d2b998,#fffbed 7%,#fffdf3 94%,#e0d1b3);padding:6px 15px;font:26px Ink;box-shadow:1px 2px 0 #c6b397}
 .note.break i{background:#ffefd3;color:#8f4e24}
 .leaf .note.break b{color:#99402d;background:linear-gradient(transparent 68%,#fdd9937a 68%)}
+
+.keyline .school{background:radial-gradient(circle at 1.5px 1.5px,var(--a,#c9ebda) 1px,transparent 1.15px),radial-gradient(circle at 4.5px 4.5px,var(--b,#ffe0c2) 1px,transparent 1.15px),white;background-size:6px 6px;border:1px solid #ddd}
+.keyline.father .school{--b:#c9ebda}.keyline.other .school{--a:#ffe0c2}
