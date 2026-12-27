@@ -333,14 +333,18 @@ function schoolOwner(c){
  const owner=has('breakfast')?'father':'other'
  return tone(owner)==='plain'?null:owner
 }
+const coloredPart=k=>(k==='father'||k==='other')&&tone(k)!=='plain'
 function striped(c,school){
- return c?.provisional&&c.status!=='pending'&&portions(c,school).some(([, ,k])=>(k==='father'||k==='other')&&tone(k)!=='plain')
+ return c?.provisional&&c.status!=='pending'&&portions(c,school).some(([, ,k])=>coloredPart(k))
 }
 function paintDay(c,school,date){
  if(!c||c.status==='pending'||(!share(c)&&school!=='Día lectivo'))return ''
  const owner=schoolOwner(c),one=fills[owner],two=one,id='dots-'+date
  const pattern=owner&&school==='Día lectivo'?'<defs><pattern id="'+id+'" width="12" height="12" patternUnits="userSpaceOnUse"><rect width="12" height="12" fill="white"/><circle cx="3" cy="3" r="2.35" fill="'+one+'"/><circle cx="9" cy="9" r="2.35" fill="'+two+'"/></pattern></defs>':''
- return '<svg aria-hidden="true" viewBox="0 0 100 100" preserveAspectRatio="none">'+pattern+portions(c,school).map(([a,b,key])=>'<polygon fill="'+(key==='school'?(pattern?'url(#'+id+')':'white'):fills[tone(key)])+'" points="'+diagonal(a,b).map(([x,y])=>[100*x,100*y].join(',')).join(' ')+'"/>').join('')+'</svg>'
+ const hatch=c.provisional?'<defs><pattern id="stripe-'+date+'" width="14" height="14" patternUnits="userSpaceOnUse"><rect width="14" height="14" fill="#666" opacity=".12"/><path d="M0 14L14 0" stroke="#555" opacity=".16" stroke-width="2"/></pattern></defs>':''
+ const parts=portions(c,school)
+ const film=c.provisional?parts.filter(([, ,k])=>coloredPart(k)).map(([a,b])=>'<polygon fill="url(#stripe-'+date+')" points="'+diagonal(a,b).map(([x,y])=>[100*x,100*y].join(',')).join(' ')+'"/>').join(''):''
+ return '<svg aria-hidden="true" viewBox="0 0 100 100" preserveAspectRatio="none">'+pattern+hatch+parts.map(([a,b,key])=>'<polygon fill="'+(key==='school'?(pattern?'url(#'+id+')':'white'):fills[tone(key)])+'" points="'+diagonal(a,b).map(([x,y])=>[100*x,100*y].join(',')).join(' ')+'"/>').join('')+film+'</svg>'
 }
 function calendar(){
  let d=first(day),offset=(new Date(d+'T12:00:00').getDay()+6)%7
@@ -551,14 +555,15 @@ async function annual(){
      c.beginPath()
      for(const [u,v] of diagonal(a,b))c.lineTo(px+1+97*u,py+1+72*v)
      c.closePath();c.fillStyle=k==='school'?(dots[schoolOwner(item.custody)]||'white'):fills[tone(k)];c.fill()
+     if(draft&&coloredPart(k)){
+      c.save();c.clip();c.fillStyle='rgba(90,90,90,.12)';c.fillRect(px+1,py+1,97,72)
+      c.beginPath()
+      for(let j=-70;j<100;j+=14){c.moveTo(px+j,py+73);c.lineTo(px+j+72,py+1)}
+      c.lineWidth=2;c.strokeStyle='#66666644';c.stroke();c.restore()
+     }
     }
    }
-   if(draft){
-    c.restore();c.save();c.fillStyle='rgba(90,90,90,.12)';c.fillRect(px+1,py+1,97,72)
-    c.beginPath();c.rect(px+1,py+1,97,72);c.clip();c.beginPath()
-    for(let j=-70;j<100;j+=14){c.moveTo(px+j,py+73);c.lineTo(px+j+72,py+1)}
-    c.lineWidth=2;c.strokeStyle='#66666644';c.stroke();c.restore()
-   }
+   if(draft)c.restore()
    if(!item){write('–',px+49,py+35,25,'#929da0');continue}
    const badges=Object.keys(events).filter(k=>visible.includes(k)&&item[k]&&!(k==='school'&&item[k]==='Día lectivo')&&!(k==='work'&&item[k]==='Fin de semana habitual'))
    write(Number(s.slice(-2))+(kind==='pending'?' ?':''),px+49,py+(badges.length?24:37),34,kind==='pending'?'#c9c9c9':kind==='missing'?'#879294':show&&item.custody?.holiday?.length?'#aa3434':'#19393e')

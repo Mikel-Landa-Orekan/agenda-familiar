@@ -162,11 +162,11 @@ header #views{display:inline-flex;align-items:center;gap:4px;border:1px solid #f
 .keyline.both .school,.keyline.father .school{--b:#c9ebda}.keyline.other .school{--a:#ffe0c2}
 
 .grid button.provisional,.grid button.pending{filter:grayscale(1)}
-.grid button.provisional::after{content:"";position:absolute;inset:0;z-index:-1;background:repeating-linear-gradient(135deg,#5552 0 1.4px,transparent 1.4px 6px),#ffffff59;pointer-events:none}
+
 .draft-key{display:block;text-align:center;margin-top:6px;color:#565656}
 
 .grid button.pending,.keyline i.pending{background:#fff;color:#23393a}
-.grid button.provisional::after{background:repeating-linear-gradient(135deg,#5551 0 1px,transparent 1px 6px),#6662}
+
 
 .grid button.pending:not(.chosen):not(:focus-visible):not(:hover){opacity:.24;box-shadow:none}
 .keyline i.pending{opacity:.3;border:1px dashed currentColor}
