@@ -304,10 +304,10 @@ function splitSchoolColors(parts){
  }
  parts.forEach(([a,b,owner],i)=>{
   if(owner!=='school')return add(a,b,owner)
-  const first=parts[i-1]?.[2]==='other'?'other':'father'
+  const left=parts[i-1]?.[2],right=parts[i+1]?.[2]
   const mid=(a+b)/2
-  add(a,mid,first)
-  add(mid,b,first==='father'?'other':'father')
+  add(a,mid,left??right??'pending')
+  add(mid,b,right??left??'pending')
  })
  return result
 }
