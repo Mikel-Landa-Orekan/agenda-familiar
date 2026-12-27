@@ -219,7 +219,7 @@ function keys(){
  if(group!=='other')pairs.push(['father','Con papá'])
  if(group!=='father')pairs.push(['other','Con mamá'])
  if(group!=='both')pairs.push(['plain',group==='father'?'Con mamá':'Con papá'])
- return [...pairs,...(scopes().includes('school')?[['school','Colegio · mismo custodio']]:[]),['pending','Tenue · Por asignar'],['missing','Sin datos']]
+ return [...pairs,...(group!=='both'&&scopes().includes('school')?[['school','Colegio · mismo custodio']]:[]),['pending','Tenue · Por asignar'],['missing','Sin datos']]
 }
 function legend(){return scopes().includes('custody')?'<div class="keyline '+palette()+'">'+keys().map(([cls,label])=>'<span><i class="'+cls+'" style="background:'+(familyFills(false)[cls]||'')+'"></i>'+label+'</span>').join('')+'</div>':''}
 
@@ -294,7 +294,28 @@ function splitMorning(c){
  const start=percent(pickup),end=percent(delivery)??(c.schoolStatus==='class'?100/3:15)
  return start&&start>end?[[0,end,'father'],...(c.schoolStatus==='class'&&start>870/14.4?[[end,870/14.4,'school'],[870/14.4,start,'other']]:[[end,start,'other']]),[start,100,'father']]:null
 }
+// Only for drawing. Keep actual school hours in the day details.
+function splitSchoolColors(parts){
+ const result=[]
+ function add(a,b,owner){
+  const last=result.at(-1)
+  if(last&&last[2]===owner&&last[1]===a)last[1]=b
+  else result.push([a,b,owner])
+ }
+ parts.forEach(([a,b,owner],i)=>{
+  if(owner!=='school')return add(a,b,owner)
+  const first=parts[i-1]?.[2]==='other'?'other':'father'
+  const mid=(a+b)/2
+  add(a,mid,first)
+  add(mid,b,first==='father'?'other':'father')
+ })
+ return result
+}
 function portions(c,school){
+ const parts=realParts(c,school)
+ return palette()==='both'&&c?.status!=='pending'?splitSchoolColors(parts):parts
+}
+function realParts(c,school){
  const split=splitMorning({...c,schoolStatus:school==='Día lectivo'?'class':null})
  if(split)return split
  if(c&&school==='Día lectivo')return schoolPortions(c)
@@ -359,7 +380,7 @@ function paintDay(c,school,date){
 }
 function calendar(){
  let d=first(day),offset=(new Date(d+'T12:00:00').getDay()+6)%7
- let html='<article class="month"><div class="monthTitle"><h2>'+format(d,{month:'long',year:'numeric'})+(scopes().includes('custody')&&Object.entries(data.days).some(([date,v])=>first(date)===first(day)&&v.custody?.provisional)?'<small style="text-transform:none"> (provisional)</small>':'')+'</h2>'+button('annual','PDF · Año '+day.slice(0,4))+'</div>'+picker()+(scopes().includes('custody')&&data.days[day]?.custody?'<p class="shareText" aria-live="polite">'+shareText(data.days[day].custody,scopes().includes('school')&&data.days[day].school)+'</p>':'')+'<div class="grid">'+[...'LMXJVSD'].map(v=>'<b>'+v+'</b>').join('')+'<span></span>'.repeat(offset)
+ let html='<article class="month"><div class="monthTitle"><h2>'+format(d,{month:'long',year:'numeric'})+(scopes().includes('custody')&&Object.entries(data.days).some(([date,v])=>first(date)===first(day)&&v.custody?.provisional)?'<small style="text-transform:none;font-size:inherit;font-weight:700;font-style:italic"> (provisional)</small>':'')+'</h2>'+button('annual','PDF · Año '+day.slice(0,4))+'</div>'+picker()+(scopes().includes('custody')&&data.days[day]?.custody?'<p class="shareText" aria-live="polite">'+shareText(data.days[day].custody,scopes().includes('school')&&data.days[day].school)+'</p>':'')+'<div class="grid">'+[...'LMXJVSD'].map(v=>'<b>'+v+'</b>').join('')+'<span></span>'.repeat(offset)
  for(;first(d)===first(day);d=shift(d,1)){
   const item=data.days[d],status=scopes().includes('custody')&&item?.custody?.status
   const ink=status&&palette()==='both'&&status!=='pending'?dateInk(item.custody,scopes().includes('school')&&item.school,item.custody.holiday?.length||[0,6].includes(new Date(d+'T12:00:00').getDay())):null
@@ -552,7 +573,15 @@ async function annual(){
   const offset=(new Date(d+'T12:00:00').getDay()+6)%7
   box(x,y,693,64,brand)
   const provisional=show&&Object.entries(r.days).some(([date,v])=>first(date)===d&&v.custody?.provisional)
-  write(cap(format(d,{month:'long'}))+(provisional?' (provisional)':''),x+346,y+33,provisional?34:38,'white')
+  const monthName=cap(format(d,{month:'long'}))
+  if(provisional){
+   c.font='600 38px Arial, sans-serif'
+   const left=c.measureText(monthName).width
+   c.font='italic 700 38px Arial, sans-serif'
+   const right=c.measureText(' (provisional)').width
+   write(monthName,x+346-right/2,y+33,38,'white')
+   write(' (provisional)',x+346+left/2,y+33,38,'white','center','italic 700')
+  }else write(monthName,x+346,y+33,38,'white')
   box(x,y+64,693,47,'#f1ede5')
   ;[...'LMXJVSD'].forEach((a,i)=>write(a,x+49+i*99,y+88,27,i>4?'#974123':brand))
   box(x,y+111,693,444,'#cad3d3')
