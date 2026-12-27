@@ -341,7 +341,7 @@ function paintDay(c,school,date){
 }
 function calendar(){
  let d=first(day),offset=(new Date(d+'T12:00:00').getDay()+6)%7
- let html='<article class="month"><div class="monthTitle"><h2>'+format(d,{month:'long',year:'numeric'})+'</h2>'+button('annual','PDF · Año '+day.slice(0,4))+'</div>'+picker()+(scopes().includes('custody')&&data.days[day]?.custody?'<p class="shareText" aria-live="polite">'+shareText(data.days[day].custody,scopes().includes('school')&&data.days[day].school)+'</p>':'')+'<div class="grid">'+[...'LMXJVSD'].map(v=>'<b>'+v+'</b>').join('')+'<span></span>'.repeat(offset)
+ let html='<article class="month"><div class="monthTitle"><h2>'+format(d,{month:'long',year:'numeric'})+(scopes().includes('custody')&&Object.entries(data.days).some(([date,v])=>first(date)===first(day)&&v.custody?.provisional)?'<small style="text-transform:none"> (provisional)</small>':'')+'</h2>'+button('annual','PDF · Año '+day.slice(0,4))+'</div>'+picker()+(scopes().includes('custody')&&data.days[day]?.custody?'<p class="shareText" aria-live="polite">'+shareText(data.days[day].custody,scopes().includes('school')&&data.days[day].school)+'</p>':'')+'<div class="grid">'+[...'LMXJVSD'].map(v=>'<b>'+v+'</b>').join('')+'<span></span>'.repeat(offset)
  for(;first(d)===first(day);d=shift(d,1)){
   const item=data.days[d],status=scopes().includes('custody')&&item?.custody?.status
   html+=button('pick:'+d,(status?paintDay(item.custody,scopes().includes('school')&&item.school,d):'')+Number(d.slice(8))+'<small>'+(status==='pending'?'? ': '')+(status&&item.custody.holiday?.length?'F ':'')+scopes().filter(k=>k!=='custody'&&item?.[k]&&!(k==='school'&&item[k]==='Día lectivo')).map(k=>glyph[k]).join('')+'</small>',[status&&status!=='pending'&&item.custody.provisional?'provisional':'',scopes().includes('custody')?tone(status&&!share(item.custody)?'pending':status):'',d===today()?'today':'',d===day?'chosen':''].join(' '))
@@ -531,7 +531,8 @@ async function annual(){
   const d=year+'-'+pad(m+1)+'-01'
   const offset=(new Date(d+'T12:00:00').getDay()+6)%7
   box(x,y,693,64,brand)
-  write(cap(format(d,{month:'long'})),x+346,y+33,38,'white')
+  const provisional=show&&Object.entries(r.days).some(([date,v])=>first(date)===d&&v.custody?.provisional)
+  write(cap(format(d,{month:'long'}))+(provisional?' (provisional)':''),x+346,y+33,provisional?34:38,'white')
   box(x,y+64,693,47,'#f1ede5')
   ;[...'LMXJVSD'].forEach((a,i)=>write(a,x+49+i*99,y+88,27,i>4?'#974123':brand))
   box(x,y+111,693,444,'#cad3d3')
