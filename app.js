@@ -157,9 +157,10 @@ function custodyText(o,date){
  if(o.status==='pending')return 'Todavía falta acordar con quién estará Nerea este día.'.replace('estará Nerea',child?'estarás':'estará Nerea')
  if(o.status==='other')lines.push(child?'Pasas el día con mamá.':mom?'Nerea estará contigo.':'Nerea estará con mamá.')
  else{
+  if(o.dottedSchool&&splitMorning(o)&&o.label)lines.push(end(o.label))
   if(o.pickup&&!splitMorning(o))lines.push('A '+hour(o.pickup)+(parent?' recoges a Nerea':child?' te recoge papá':' papá recoge a Nerea')+(o.schoolPickup?' en el colegio':'')+'.')
   if(!o.pickup&&!o.meals?.length&&!o.overnight)lines.push(child?'Estarás con papá.':'Nerea estará '+who+'.')
-  if(o.meals?.length){
+  if(o.meals?.length&&!(o.dottedSchool&&splitMorning(o)&&o.label)){
    const verbs=child?['desayunarás','comerás','merendarás','cenarás']:['desayunará','comerá','merendará','cenará']
    const meals=['breakfast','lunch','snack','dinner'].flatMap((m,i)=>o.meals.includes(m)?[verbs[i]]:[])
    if(splitMorning(o))lines.push((child?'Desayunarás':'Nerea desayunará')+' '+who+'. '+(parent?'Vuelves a recogerla':child?'Papá te recoge de nuevo':'Papá vuelve a recogerla')+' a '+hour(o.pickup)+'. '+cap(words.format(meals.slice(1)))+' '+who+'.')
@@ -320,7 +321,7 @@ function diagonal(lo,hi){
 function schoolOwner(c){
  if(!c||!['father','other'].includes(c.status))return null
  const has=m=>c.status==='father'&&c.meals?.includes(m)
- if(!!has('breakfast')!==!!has('lunch'))return null
+ if(!!has('breakfast')!==!!has('lunch')&&!(c.dottedSchool&&splitMorning(c)))return null
  const owner=has('breakfast')?'father':'other'
  return tone(owner)==='plain'?null:owner
 }
