@@ -558,8 +558,8 @@ async function annual(){
    }
    if(!item){write('–',px+49,py+35,25,'#929da0');continue}
    const badges=Object.keys(events).filter(k=>visible.includes(k)&&item[k]&&!(k==='school'&&item[k]==='Día lectivo')&&!(k==='work'&&item[k]==='Fin de semana habitual'))
-   write(Number(s.slice(-2))+(kind==='pending'?' ?':''),px+49,py+(badges.length?24:37),34,kind==='missing'?'#879294':show&&item.custody?.holiday?.length?'#aa3434':'#19393e')
-   badges.forEach((k,j)=>write(events[k][0],px+49+(j-(badges.length-1)/2)*22,py+56,21,events[k][2]))
+   write(Number(s.slice(-2))+(kind==='pending'?' ?':''),px+49,py+(badges.length?24:37),34,kind==='pending'?'#333333':kind==='missing'?'#879294':show&&item.custody?.holiday?.length?'#aa3434':'#19393e')
+   badges.forEach((k,j)=>write(events[k][0],px+49+(j-(badges.length-1)/2)*22,py+56,21,kind==='pending'?'#555555':events[k][2]))
   }
  }
  if(show)keys().forEach(([k,label],i)=>{const x=70+i*500;box(x,1935,42,38,'#a5b3b0');box(x+2,1937,38,34,k==='school'?dots[palette()==='other'?'other':'father']:fills[k]);write(label,x+60,1955,30,brand,'left')})
