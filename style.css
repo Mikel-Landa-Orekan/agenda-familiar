@@ -159,4 +159,4 @@ header #views{display:inline-flex;align-items:center;gap:4px;border:1px solid #f
 .leaf .note.break b{color:#99402d;background:linear-gradient(transparent 68%,#fdd9937a 68%)}
 
 .keyline .school{background:radial-gradient(circle at 1.5px 1.5px,var(--a,#c9ebda) 1px,transparent 1.15px),radial-gradient(circle at 4.5px 4.5px,var(--b,#ffe0c2) 1px,transparent 1.15px),white;background-size:6px 6px;border:1px solid #ddd}
-.keyline.father .school{--b:#c9ebda}.keyline.other .school{--a:#ffe0c2}
+.keyline.both .school,.keyline.father .school{--b:#c9ebda}.keyline.other .school{--a:#ffe0c2}
