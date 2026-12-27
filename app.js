@@ -157,12 +157,13 @@ function custodyText(o,date){
  if(o.status==='pending')return 'Todavía falta acordar con quién estará Nerea este día.'.replace('estará Nerea',child?'estarás':'estará Nerea')
  if(o.status==='other')lines.push(child?'Pasas el día con mamá.':mom?'Nerea estará contigo.':'Nerea estará con mamá.')
  else{
-  if(o.pickup)lines.push('A '+hour(o.pickup)+(parent?' recoges a Nerea':child?' te recoge papá':' papá recoge a Nerea')+(o.schoolPickup?' en el colegio':'')+'.')
+  if(o.pickup&&!splitMorning(o))lines.push('A '+hour(o.pickup)+(parent?' recoges a Nerea':child?' te recoge papá':' papá recoge a Nerea')+(o.schoolPickup?' en el colegio':'')+'.')
   if(!o.pickup&&!o.meals?.length&&!o.overnight)lines.push(child?'Estarás con papá.':'Nerea estará '+who+'.')
   if(o.meals?.length){
    const verbs=child?['desayunarás','comerás','merendarás','cenarás']:['desayunará','comerá','merendará','cenará']
    const meals=['breakfast','lunch','snack','dinner'].flatMap((m,i)=>o.meals.includes(m)?[verbs[i]]:[])
-   if(meals.length)lines.push(cap((child||lines.length?'':'Nerea ')+words.format(meals))+' '+who+'.')
+   if(splitMorning(o))lines.push((child?'Desayunarás':'Nerea desayunará')+' '+who+'. '+(parent?'Vuelves a recogerla':child?'Papá te recoge de nuevo':'Papá vuelve a recogerla')+' a '+hour(o.pickup)+'. '+cap(words.format(meals.slice(1)))+' '+who+'.')
+   else if(meals.length)lines.push(cap((child||lines.length?'':'Nerea ')+words.format(meals))+' '+who+'.')
   }
   if(o.delivery&&o.meals?.includes('breakfast')&&o.delivery<'11:00'&&data.days[date]?.school==='Día lectivo')lines.push((parent?'Llevas a Nerea':child?'Papá te lleva':'Papá lleva a Nerea')+' al colegio a '+hour(o.delivery)+'.')
   else if(o.delivery)lines.push((parent?'Llevas a Nerea':child?'Papá te lleva':'Papá lleva a Nerea')+' de vuelta a '+hour(o.delivery)+'.')
@@ -277,7 +278,16 @@ function schoolPortions(c){
  }
  return segments
 }
+function splitMorning(c){
+ if(c?.status!=='father'||!c.overnight||!c.meals?.includes('breakfast')||c.meals.includes('lunch')||!c.meals.some(m=>m==='snack'||m==='dinner'))return null
+ const {delivery,pickup}=c.transfer||c
+ const percent=t=>/^([01]\d|2[0-3]):[0-5]\d$/.test(t||'')?(Number(t.slice(0,2))*60+Number(t.slice(3)))/14.4:null
+ const start=percent(pickup),end=percent(delivery)??(c.schoolStatus==='class'?100/3:15)
+ return start&&start>end?[[0,end,'father'],...(c.schoolStatus==='class'&&start>870/14.4?[[end,870/14.4,'school'],[870/14.4,start,'other']]:[[end,start,'other']]),[start,100,'father']]:null
+}
 function portions(c,school){
+ const split=splitMorning({...c,schoolStatus:school==='Día lectivo'?'class':null})
+ if(split)return split
  if(c&&school==='Día lectivo')return schoolPortions(c)
  if(c?.delivery==='08:00'&&c.meals?.length===1&&c.meals[0]==='breakfast'&&c.overnight===false)return [[0,100/3,'father'],[100/3,100,'other']]
  const span=share(c)
