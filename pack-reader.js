@@ -1,17 +1,19 @@
 document.querySelector('button').onclick=()=>location.reload()
 inurri.ready.then(()=>{
- const query=document.querySelector('input'),style=document.querySelector('select'),grid=document.querySelector('main')
- const clean=s=>s.toLowerCase().normalize('NFD').replace(/\p{M}/gu,'')
- function show(){
+ const query=document.querySelector('input'),grid=document.querySelector('main'),state={}
+ const rows=Array.from(inurri.assets.values(),s=>({...s,...stickerIndex.local(s)}))
+ function show(clear){
+  if(clear===true)query.value=''
+  const words=stickerIndex.wordsOf(query.value)
   grid.replaceChildren()
-  for(const s of inurri.assets.values()){
-   if(style.value&&s.style!==style.value)continue
-   if(!clean([s.name,s.group,s.tags].join(' ')).includes(clean(query.value.trim())))continue
+  for(const s of stickerIndex.find(rows,state,words)){
    const tile=document.createElement('figure'),img=new Image()
    img.loading='lazy';img.alt=s.name;img.src=s.thumb
-   tile.append(img,s.name);grid.append(tile)
+   tile.append(img,(s.animated?'▷ ':'')+s.name);grid.append(tile)
   }
-  if(!grid.childElementCount)grid.textContent=inurri.assets.size?'Sin coincidencias':'Todavía no hay una colección instalada en este dispositivo.'
+  document.querySelector('output').textContent=new Intl.NumberFormat('es-ES',{useGrouping:'always'}).format(grid.childElementCount)+' pegatinas'
+  if(!grid.childElementCount)grid.textContent=rows.length?'Sin coincidencias':'Todavía no hay una colección instalada en este dispositivo.'
  }
- query.oninput=style.onchange=show;show()
+ stickerIndex.controls(document.querySelector('.artFacets'),rows,state,show)
+ query.oninput=show;show()
 })

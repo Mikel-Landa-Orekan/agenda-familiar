@@ -1,8 +1,8 @@
 // Cache only the public, static reader. Never cache requests with calendar or invitation data.
-const offlineCache='agenda-art-v1'
+const offlineCache='agenda-art-v2'
 const localURL=name=>new URL('../'+name,self.location.href).href
 const reader=localURL('pack-reader.html')
-const files=[reader,...['inurri.js?v=1','inurri.css?v=1','pack-reader.js?v=1'].map(localURL)]
+const files=[reader,...['inurri.js?v=2','inurri.css?v=2','pack-reader.js?v=2'].map(localURL)]
 self.addEventListener('install',event=>event.waitUntil(caches.open(offlineCache).then(c=>c.addAll(files)).catch(()=>{})))
 self.addEventListener('fetch',event=>{
  const req=event.request

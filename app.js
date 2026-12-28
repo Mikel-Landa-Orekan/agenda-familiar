@@ -13,7 +13,7 @@ const hex=a=>Array.from(new Uint8Array(a),x=>x.toString(16).padStart(2,'0')).joi
 let day=today(),token=get('token'),inv=new URLSearchParams(location.hash.slice(1)).get('invite'),data,tab=get('start')||'home',seq=0,install,loading=false
 if(inv&&/^[a-f0-9]{64}$/.test(inv)&&!/WhatsApp|; wv\)|FBAN|FBAV|Instagram|GSA\//i.test(navigator.userAgent)){if(!token){save('pending',inv);save('family',new URLSearchParams(location.search).get('family')==='other'?'other':'father')};history.replaceState(null,'',location.pathname+(location.search.includes('studio=1')?'?studio=1':''))}
 if(tab==='last')tab=get('last')||'home'
-modal.addEventListener('close',()=>{if(!modal.open)modal.classList.remove('artpanel')})
+modal.addEventListener('close',()=>{if(!modal.open)modal.classList.remove('artpanel','memoEditor')})
 studio.start()
 // The authenticated account never changes. Preview only changes presentation.
 let preview='owner'
@@ -160,7 +160,7 @@ async function load(){
  data=result;document.body.classList.add('ready');render()
  }catch(err){
  if(id!==seq)return
- data=null;modal.close();$('#views')?.remove();$('nav').innerHTML=''
+ data=null;journal.clear();modal.close();$('#views')?.remove();$('nav').innerHTML=''
  if(err.denied&&inv&&valid(inv)){localStorage.removeItem(prefix+'token');token=null;save('pending',inv);inv=null;connecting=false;return connect()}
  app.innerHTML='<article><h2>Agenda no disponible</h2><p>'+e(err.message)+'</p><p>Comprueba Internet o solicita una nueva invitación si el acceso ha caducado.</p>'+button('reload','Reintentar')+button('unlink','Cambiar vinculación')+'</article>'
  }
@@ -252,7 +252,7 @@ function home(){
  const days=Object.keys(data.days).sort().filter(d=>d>day),now=data.days[day]?.custody
  const change=scopes().includes('custody')&&now&&days.find(d=>data.days[d].custody?.status!==now.status)
  let events=days.filter(d=>['birthday','extra'].some(k=>scopes().includes(k)&&data.days[d][k])).slice(0,4)
- return '<section class="hero"><small>'+e(previewing()?modes[preview]:data.name)+' · '+format(day,{year:'numeric'})+'</small><h1>'+format(day)+'</h1><div class="sun">☀</div>'+button('calendar','Ver calendario →')+'</section><article>'+notes(day)+controls()+'</article>'+
+ return '<section class="hero"><small>'+e(previewing()?modes[preview]:data.name)+' · '+format(day,{year:'numeric'})+'</small><h1>'+format(day)+'</h1><div class="sun">☀</div>'+button('calendar','Ver calendario →')+'</section><article>'+notes(day)+controls()+'</article>'+(!previewing()?'<section id="memoSummary"></section>':'')+
  (change?'<article><small>Próximo cambio</small>'+button('day:'+change,format(change)+' · '+person(data.days[change].custody.status)+(data.days[change].custody.provisional?' · Provisional':''))+'</article>':'')+
  (events.length?'<article><h2>Próximos planes</h2>'+events.map(d=>button('day:'+d,'<small>'+format(d)+'</small>'+e(['birthday','extra'].map(k=>scopes().includes(k)&&data.days[d][k]).filter(Boolean).join(' · ')),'row')).join('')+'</article>':'')
 }
@@ -751,7 +751,7 @@ function pdfSheet(jpeg){
 
 function inbox(){
  if(previewing())return '<h1>Avisos</h1><article>Los mensajes privados no se incluyen en la vista previa.</article>'+button('views','Cambiar vista','main')
- return '<h1>Avisos</h1>'+studio.mail()+(family()?button('new','Nuevo mensaje','main'):'')+data.messages.map(m=>'<article><small>'+e(m.name)+' · '+e(m.state)+'</small><h2>'+format(m.day)+(m.last_day!==m.day?' — '+format(m.last_day):'')+'</h2><p>'+e(m.body)+'</p>'+e(m.reply)+(user()&&m.state==='pendiente'?button('reply:'+m.id,'Responder'):'')+'</article>').join('')+
+ return '<h1>Avisos</h1><section id="memoSummary"></section>'+studio.mail()+(family()?button('new','Nuevo mensaje','main'):'')+data.messages.map(m=>'<article><small>'+e(m.name)+' · '+e(m.state)+'</small><h2>'+format(m.day)+(m.last_day!==m.day?' — '+format(m.last_day):'')+'</h2><p>'+e(m.body)+'</p>'+e(m.reply)+(user()&&m.state==='pendiente'?button('reply:'+m.id,'Responder'):'')+'</article>').join('')+
  data.alerts.map(x=>'<article><small>'+new Date(x.at).toLocaleString('es-ES')+'</small><p>'+e(x.body)+'</p></article>').join('')+(!data.messages.length&&!data.alerts.length?'<article>Sin avisos pendientes.</article>':'')
 }
 function privateInvite(){return location.origin+location.pathname+(get('family')==='other'?'?family=other':'')+'#invite='+get('pending')}
@@ -759,14 +759,14 @@ function settings(){
  if(previewing())return '<h1>Vista previa</h1><article><h2>'+modes[preview]+'</h2><p>Solo lectura · Calendarios predeterminados</p>'+scopes().map(k=>'<p>'+glyph[k]+' '+labels[k]+'</p>').join('')+button('views','Cambiar vista')+button('view:owner','Volver a mi agenda','main')+'</article>'
  return installPanel()+'<h1>Ajustes</h1>'+studio.settingsCard()+paperSettings()+'<article><h2>'+e(data.name)+'</h2><label>Al abrir<select id="start">'+opt({home:'Resumen de hoy',calendar:'Calendario mensual',cover:'Portada',book:'Agenda manuscrita',last:'Última vista'},get('start')||'home')+'</select></label>'+(data.role==='reader'&&data.scopes.includes('custody')?'<label>Colores de custodia<select id="family">'+opt({father:'Familia de Mikel',other:'Familia de Miryam'},palette())+'</select></label>':'')+'<h3>Mis calendarios</h3>'+data.scopes.map(k=>'<label class="check"><input type=checkbox data-scope="'+k+'" '+(scopes().includes(k)?'checked':'')+'>'+labels[k]+'</label>').join('')+'</article><article>'+button('push','Activar notificaciones')+button('unpush','Desactivar notificaciones')+(android||ios?button('widget',ios?'Añadir widget al iPhone':'Instalar o actualizar widget · 2.2')+button('removeWidget','Desvincular Agenda · Hoy'):'')+button('unlink','Desvincular teléfono')+'</article><small>Los permisos se gestionan desde el ordenador. Esta agenda requiere Internet.</small>'}
 function render(){
- const nav={home:['⌂','Hoy'],calendar:['▦','Mes'],book:['✎','Agenda'],inbox:['♡','Avisos'],settings:['⚙','Ajustes']}
+ const nav={home:['⌂','Hoy'],calendar:['▦','Mes'],book:['✎','Agenda'],...(!previewing()?{journal:['✐','Notas']}:{}),inbox:['♡','Avisos'],settings:['⚙','Ajustes']}
  if(!nav[tab])tab='home'
  heading()
  $('nav').innerHTML=Object.entries(nav).map(([k,[i,t]])=>button(k,'<b>'+i+'</b>'+t+(k==='inbox'&&!previewing()&&data.messages.some(m=>m.state==='pendiente')?' •':''),tab===k?'active':'')).join('')
- app.innerHTML=(nowReady&&!previewing()&&tab!=='settings'||android&&!standalone()&&!installed&&get('offerWidget')==='1'&&tab==='home'&&!previewing()?installPanel():'')+((android||ios)&&get('offerWidget')==='1'&&!previewing()&&tab==='home'?'<section class="offerWidget">'+button('widget','Añadir widget a inicio')+button('skipWidget','Ahora no')+'</section>':'')+({calendar,book,home,inbox,settings})[tab]()
+ app.innerHTML=(nowReady&&!previewing()&&tab!=='settings'||android&&!standalone()&&!installed&&get('offerWidget')==='1'&&tab==='home'&&!previewing()?installPanel():'')+((android||ios)&&get('offerWidget')==='1'&&!previewing()&&tab==='home'?'<section class="offerWidget">'+button('widget','Añadir widget a inicio')+button('skipWidget','Ahora no')+'</section>':'')+({calendar,book,home,inbox,settings,journal:journal.view})[tab]()
  for(const node of app.querySelectorAll('.month [data-ink]')){node.style.color=node.dataset.ink;node.style.textShadow=node.dataset.shadow}
  for(const node of app.querySelectorAll('.month [data-key]'))node.style.background=familyFills(false)[node.dataset.key]||''
- styleBinding(studio.bindingColor());studio.mount()
+ styleBinding(studio.bindingColor());studio.mount();journal.mount()
  if(!previewing()&&!studio.editing()){save('last',tab);save('lastDay',day)}
 }
 function openForm(id,heading,content){
@@ -785,6 +785,7 @@ function reply(id){
  openForm('decide','Responder a la solicitud','<p>'+e(m.body)+'</p><p>'+m.day+' — '+m.last_day+'</p><input type=hidden name=id value="'+m.id+'"><label>Decisión<select name=state>'+opt({rechazada:'Rechazar',alternativa:'Proponer alternativa',aceptada:'Aceptar y modificar custodia'},'alternativa')+'</select></label><label>Respuesta<textarea name=reply maxlength=900></textarea></label><fieldset hidden><legend>Nuevo reparto para todo el intervalo</legend>'+custodyFields()+'</fieldset>')
 }
 async function submit(form){
+ if(form.id==='personalMemo')return journal.submit(form)
  if(previewing())return
  let d=Object.fromEntries(new FormData(form)),op=form.id
  if(op==='claim')return acceptLink(d.invite)
@@ -823,7 +824,8 @@ async function act(a){
  if(previewing()&&!['cancel','calendar','home','inbox','settings','book','prev','next','now','pick','day','annual','print','reload','monthNight','monthDetail'].includes(op)){
   flash('Vista previa de solo lectura. Vuelve a «Mi vista» para hacer cambios.');return
  }
- if(['home','calendar','book','inbox','settings'].includes(op)){if(op==='book')preparePaper();nowReady=false;$('#notice').textContent=''}
+ if(op==='memo')return journal.action(v,a.split(':')[2])
+ if(['home','calendar','book','inbox','settings','journal'].includes(op)){if(op==='book')preparePaper();nowReady=false;$('#notice').textContent=''}
  if(op==='copyOriginal'){
   try{await navigator.clipboard.writeText(privateInvite());flash('Enlace copiado. Ábrelo en tu navegador habitual.')}catch{flash('Abre el enlace original desde el mensaje o el QR.')}
   return
@@ -869,7 +871,7 @@ async function act(a){
  }
  if(op==='reply')return reply(v)
  if(op==='new')return openForm('message','Comunicar a Mikel','<label>Tipo<select name=kind>'+opt({'info':'Informar · sin aprobación',...(data.scopes.includes('custody')?{request:'Solicitar cambio de custodia'}:{})},'info')+'</select></label>'+dates()+'<label>Mensaje, horarios o propuesta<textarea required name=body maxlength=1000></textarea></label>')
- if(['calendar','book','home','inbox','settings'].includes(op)){const entering=tab!=='book'&&op==='book';tab=op;studio.reset();if(entering)studio.enter();if(tab==='home')day=today();window.scrollTo(0,0)}
+ if(['calendar','book','home','inbox','settings','journal'].includes(op)){const entering=tab!=='book'&&op==='book';tab=op;studio.reset();if(entering)studio.enter();if(tab==='home')day=today();window.scrollTo(0,0)}
  if(op==='pick'&&tab==='calendar'&&first(day)===first(v)&&data){day=v;render();return}
  if(op==='pick'||op==='day'){studio.reset();day=v;if(op==='day')tab='book'}
  if(op==='now')day=today()
@@ -946,8 +948,10 @@ app.ontouchcancel=releaseLift
 app.ontouchend=ev=>{releaseLift();if(studio.editing()||studio.closed())return;const dx=ev.changedTouches[0].clientX-x;if(['book','calendar'].includes(tab)&&data&&Math.abs(dx)>65&&Math.abs(dx)>Math.abs(ev.changedTouches[0].clientY-y)*1.4)run(()=>act(dx<0?'next':'prev'))}
 addEventListener('beforeinstallprompt',ev=>{ev.preventDefault();install=ev;syncInstall()})
 addEventListener('appinstalled',()=>{installed=true;syncInstall()})
-addEventListener('offline',()=>{if(token){seq++;data=null;modal.close();$('#views')?.remove();app.innerHTML='<article>Sin conexión. La agenda necesita Internet.</article>';$('nav').innerHTML=''}})
+addEventListener('offline',()=>{if(token){seq++;data=null;journal.clear();modal.close();$('#views')?.remove();app.innerHTML='<article>Sin conexión. La agenda necesita Internet.</article>';$('nav').innerHTML=''}})
 addEventListener('online',()=>{if(!connecting)load()})
 document.addEventListener('visibilitychange',()=>{if(!studio.moving()&&!studio.editing()&&!document.hidden&&!modal.open&&!loading&&!connecting&&token)load()})
+addEventListener('hashchange',()=>{if(location.hash==='#notes'&&token&&!modal.open&&!studio.editing()){history.replaceState(null,'',location.pathname);day=today();run(()=>act('journal'))}})
+if(location.hash==='#notes'&&token){tab='journal';day=today();history.replaceState(null,'',location.pathname)}
 if('serviceWorker'in navigator)navigator.serviceWorker.register('./sw.js').catch(()=>{})
 if(document.prerendering)document.addEventListener('prerenderingchange',()=>load(),{once:true});else load()

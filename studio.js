@@ -404,13 +404,13 @@ function pick(o){
 let galleryPage=0,multi=false,restTop=0,galleryStyle=0,compact=0,swatch=''
 const finishes=['Original','Vintage','Garabato','Acuarela','Neón','Holográfico','Purpurina','Vinilo','Bordado','Relieve','Cristal','Dorado','Cromo','Papel','Troquelado','Esquina doblada','Tinta azul']
 const sections=[
- ['Mi taller',[['welcome','Destacadas'],['live','Todas las animadas'],['local','Pamplona e Iruña'],['postal','Postales reales'],['mine','Mis creaciones'],['pics','Mis fotos'],['f','Favoritas'],['r','Recientes'],['cinema','Mis palomiteros']]],
+ ['Mi taller',[['welcome','Destacadas'],['all','Todas las pegatinas'],['live','Todas las animadas'],['local','Pamplona e Iruña'],['postal','Postales reales'],['mine','Mis creaciones'],['pics','Mis fotos'],['f','Favoritas'],['r','Recientes'],['cinema','Mis palomiteros']]],
  ['Con movimiento',[...fiesta.groups,...atelier.packs.filter(p=>fiesta.adaptable.has(p.id)).map(p=>['live-'+p.id,p.name+' · '+p.count])]],
  ['Colecciones',atelier.packs.map(p=>[p.id,p.name+' · '+p.count])],
  ['Ilustraciones',scrapbook.packs.map(([name],i)=>['art'+i,name])],
  ['Emojis',kinds.flatMap((k,i)=>k?[[String(i),k]]:[])]
 ]
-const shortcuts=[['welcome','Para ti'],['live','▷ Animadas'],['local','Pamplona'],['rojillo','Osasuna'],['fiesta','San Fermín'],['comparsa','Comparsa'],['postal','Postales'],['f','♥ Favoritas'],['r','Recientes'],['mine','Mis creaciones'],['pics','Mis fotos'],['dogs','Perros'],['cats','Gatos'],['tv','Series'],['cinema','Palomiteros'],['cars','Coches'],['world','Ciudades'],['rides','Atracciones'],['famous','Famosos']]
+const shortcuts=[['all','Todas'],['welcome','Para ti'],['live','▷ Animadas'],['local','Pamplona'],['rojillo','Osasuna'],['fiesta','San Fermín'],['comparsa','Comparsa'],['postal','Postales'],['f','♥ Favoritas'],['r','Recientes'],['mine','Mis creaciones'],['pics','Mis fotos'],['dogs','Perros'],['cats','Gatos'],['tv','Series'],['cinema','Palomiteros'],['cars','Coches'],['world','Ciudades'],['rides','Atracciones'],['famous','Famosos']]
 const animated=[
  ...fiesta.entries.map(s=>({ref:'magic:'+s.id,topic:s.topic,name:s.name,search:s.search,magicId:s.id})),
  ...atelier.entries.filter(s=>fiesta.adaptable.has(s.group)).map(s=>({ref:'dance:'+s.id,topic:'live-'+s.group,name:s.text,search:s.search,art:s}))
@@ -423,17 +423,23 @@ const catalogue=[
  ...stickers.map(([emoji,name,group,tags],i)=>({ref:i,topic:String(group),name,search:clean([name,emoji,tags].join(' ')),emoji}))
 ]
 const byRef=new Map(catalogue.map(s=>[s.ref,s]))
-let artGroup='',replacing=null
+let artGroup='',replacing=null,facets={}
+const groupNames=new Map(sections.flatMap(([,a])=>a))
+for(const s of catalogue){
+ const category=String(groupNames.get(s.topic)||s.topic).replace(/ · \d+$/,'')
+ const technique=s.emoji?'Emoji':s.postal?'Postal':s.magicId?'Animación original':s.animated?'Ilustración animada':String(s.topic).startsWith('art')?'Ilustración':'Colección'
+ Object.assign(s,stickerIndex.describe({...s,category,technique}))
+}
 const privateTopic=()=>topic==='retro'||topic==='real'
 function refreshArt(){
  for(const s of inurri.assets.values()){
-  const ref='inurri:'+s.id,entry={ref,topic:s.style,group:s.group,name:s.name,search:clean([s.name,s.group,s.tags].join(' ')),photo:s.thumb}
+  const ref='inurri:'+s.id,entry={ref,...stickerIndex.local(s),topic:s.style,group:s.group,name:s.name,search:clean([s.name,s.group,s.tags].join(' ')),photo:s.thumb}
   if(byRef.has(ref))Object.assign(byRef.get(ref),entry)
   else{catalogue.push(entry);byRef.set(ref,entry)}
  }
 }
 function importBox(){
- return '<label class="importArt">Instalar o ampliar colección<input type="file" id="importArt" accept=".json,application/json"></label><p role="status" id="artStatus">Elige Inurri.json de Descargas. Las imágenes se guardan en este dispositivo.</p>'
+ return '<label class="importArt">Instalar o ampliar colección<input type="file" id="importArt" accept=".json,application/json"></label><p role="status" id="artStatus">Elige una colección .json de Descargas. Las imágenes se guardan en este dispositivo.</p>'
 }
 document.addEventListener('change',async ev=>{
  const t=ev.target
@@ -452,13 +458,16 @@ const featured=['magic:fireworks0','magic:balloon3','magic:plane0','magic:luxe.h
 const localTopics=['iruna','fiesta','comparsa','rojillo','navarra','live-navarra','postal']
 let listed=[]
 function gallery(){
- const options=[...sections,['Mis carpetas',(draft.folders||[]).map((f,i)=>['custom'+i,f.name])]].map(([name,group])=>`<optgroup label="${name}">${group.map(([id,text])=>`<option value="${id}" ${id===topic?'selected':''}>${e(text)}</option>`).join('')}</optgroup>`).join('')
+ const family=catalogue.find(s=>s.family)?.family
+ const portraits=family?[['portraits',family]]:[]
+ const options=[...sections,...(family?[['Álbum privado',portraits]]:[]),['Mis carpetas',(draft.folders||[]).map((f,i)=>['custom'+i,f.name])]].map(([name,group])=>`<optgroup label="${name}">${group.map(([id,text])=>`<option value="${id}" ${id===topic?'selected':''}>${e(text)}</option>`).join('')}</optgroup>`).join('')
  panel(replacing?'Cambiar pegatina':'El taller de Nerea',`<div class="finder ${privateTopic()?'isPack':''}">
- <div class="artFamilies">${[['welcome','Taller'],['retro','Retro Inurri'],['real','Hiperrealista']].filter(([id])=>!replacing||id!=='welcome').map(([id,title])=>'<button data-art="topic:'+id+'" aria-pressed="'+(privateTopic()?topic===id:id==='welcome')+'">'+title+'</button>').join('')}</div>
+ <div class="artFamilies">${[['welcome','Taller'],['retro','Ilustraciones'],['real','Fotografías']].filter(([id])=>!replacing||id!=='welcome').map(([id,title])=>'<button data-art="topic:'+id+'" aria-pressed="'+(privateTopic()?topic===id:id==='welcome')+'">'+title+'</button>').join('')}</div>
  ${privateTopic()?'<div class="privatePacks"><select id="artGroup" aria-label="Tema"><option value="">Todo</option>'+[...new Set(catalogue.filter(s=>s.topic===topic).map(s=>s.group))].sort((a,b)=>a.localeCompare(b,'es')).map(g=>'<option '+(artGroup===g?'selected':'')+'>'+e(g)+'</option>').join('')+'</select>'+btn('topic:f','♥ Favoritas')+btn('topic:r','Recientes')+'</div>':''}
- <input id="findArt" type="search" autocomplete="off" placeholder="Buscar pegatinas…" aria-label="Buscar pegatinas" value="${e(q)}">
- <select aria-label="Colección" id="collections">${options}</select>
- <div class="packs">${shortcuts.map(([id,t])=>btn('topic:'+id,t)).join('')}</div>
+ <input id="findArt" type="search" autocomplete="off" placeholder="Buscar… beso, cole, música" aria-label="Buscar pegatinas" value="${e(q)}">
+ <div class="artFacets"></div>
+  <select aria-label="Colección" id="collections">${options}</select>
+ <div class="packs">${[...portraits,...shortcuts].map(([id,t])=>btn('topic:'+id,e(t))).join('')}</div>
  <div class="kitOptions"><select id="finishGallery" aria-label="Acabado de la pegatina">${list(finishes,galleryStyle)}</select>
  <select id="colourFilter" aria-label="Filtrar por color">${[['','Color'],['rojo','Rojo'],['oro','Oro'],['rosa','Rosa'],['verde','Verde'],['azul','Azul'],['violeta','Violeta']].map(([key,title])=>'<option value="'+key+'" '+(key===swatch?'selected':'')+'>'+title+'</option>').join('')}</select>
  <button data-art="dense" title="Tamaño de las miniaturas" aria-label="Tamaño de las miniaturas">${toolIcon('Grid2X2')}</button>
@@ -467,6 +476,11 @@ function gallery(){
  <div class="cataloguePager"><span id="groupName" role="status"></span><div id="pager"></div></div></div>
  <div class="tileInfo"></div><div class="tiles"></div>`)
  modal.classList.add('gallery','workshop')
+ stickerIndex.controls(modal.querySelector('.artFacets'),privateTopic()?catalogue.filter(s=>s.topic===topic):catalogue,facets,clear=>{
+  if(clear){facets={};q='';swatch='';artGroup='';galleryPage=0;if(!replacing)topic='all';return gallery()}
+  if(topic==='welcome'){topic='all';$('#collections').value=topic}
+  galleryPage=0;results()
+ })
  if(privateTopic()){
   $('#finishGallery').classList.add('packFinish')
   if(replacing){modal.querySelector('.kitOptions').hidden=true;modal.querySelector('.privatePacks').classList.add('swapping')}
@@ -482,37 +496,42 @@ function renderCard(s){
  if(s.emoji)return `<button data-art="sticker:${s.ref}" title="${label}" aria-label="${label}">${s.emoji}${fav}</button>`
  let content
  if(s.magicId)content=fiesta.svg(fiesta.byId.get(s.magicId))
- else if(s.animated)content=fiesta.adapt(s.art,false)
+ else if(s.animated&&!s.photo)content=fiesta.adapt(s.art,false)
  else if(s.creation)content='<span class="miniCreation"></span>'
  else content=`<img loading="lazy" src="${s.art?s.art.src:s.postal?'../iruna/'+s.postal+'.jpg':s.photo}" alt="${label}">`
  return `<button class="illustration" data-art="${e(s.ref)}" title="${label}" aria-label="${label}${s.animated?' · Animada':''}"><span class="miniArt" data-finish="${galleryStyle}">${content}</span>${s.animated||s.photo||s.postal||s.creation?`<small>${s.animated?'▷ ':''}${label}</small>`:''}${fav}</button>`
 }
 function results(){
- const query=clean(q.trim()),words=query.split(/\s+/)
+ const query=clean(q.trim()),words=stickerIndex.wordsOf(query)
  const photos=cinema.map(({name,photo},i)=>({ref:'bucket:'+i,topic:'cinema',search:clean('palomitero '+name),name,photo:pic(photo)}))
  const saved=topic==='f'?draft.favs:topic==='r'?draft.recent:null
  const projects=(draft.projects||[]).map((obj,i)=>({name:obj.name,ref:'reuse:'+i,topic:obj.parts.some(x=>x.photo)?'pics':'mine',search:clean(obj.name),creation:obj}))
- const matchesList=privateTopic()?catalogue.filter(s=>s.topic===topic&&(!artGroup||s.group===artGroup)&&words.every(w=>s.search.includes(w)||w.length>3&&w.endsWith('s')&&s.search.includes(w.slice(0,-1)))):query?[...photos,...projects,...catalogue].filter(s=>words.every(w=>s.search.includes(w)))
-   .sort((a,b)=>Number(clean(b.name).startsWith(query))-Number(clean(a.name).startsWith(query))):
+ const filtering=Object.values(facets).some(Boolean)
+ for(const s of [...photos,...projects])Object.assign(s,stickerIndex.describe({...s,category:s.creation?'Creaciones':'Palomiteros',technique:s.creation?'Creación':'Fotografía'}))
+ const pool=[...photos,...projects,...catalogue]
+ const candidates=privateTopic()?catalogue.filter(s=>s.topic===topic&&(!artGroup||s.group===artGroup)):
    topic.startsWith('custom')?(draft.folders?.[+topic.slice(6)]?.refs||[]).map(k=>byRef.get(k)).filter(Boolean):topic==='cinema'?photos:topic==='f'||topic==='r'?(saved||[]).map(k=>byRef.get(k)).filter(Boolean):
-   topic==='welcome'?featured:topic==='live'?animated:topic==='local'?catalogue.filter(s=>localTopics.includes(s.topic)).sort((a,b)=>localTopics.indexOf(a.topic)-localTopics.indexOf(b.topic)):
+   topic==='portraits'?catalogue.filter(s=>s.family):
+   topic==='all'||topic==='welcome'&&(query||filtering)?pool:
+   topic==='welcome'?featured:topic==='live'?catalogue.filter(s=>s.animated):topic==='local'?catalogue.filter(s=>localTopics.includes(s.topic)).sort((a,b)=>localTopics.indexOf(a.topic)-localTopics.indexOf(b.topic)):
    topic==='mine'?projects:topic==='pics'?projects.filter(s=>s.topic==='pics'):catalogue.filter(s=>s.topic===topic)
+ const matchesList=stickerIndex.find(candidates,facets,words)
  const data=swatch&&!privateTopic()?matchesList.filter(s=>hasShade(s,swatch)):matchesList
  for(const b of document.querySelectorAll('.packs button'))b.setAttribute('aria-pressed',String(!query&&b.dataset.art==='topic:'+topic))
  listed=data
  const take=36,total=data.length,last=Math.max(0,Math.ceil(total/take)-1)
  galleryPage=Math.min(last,Math.max(0,galleryPage))
  const start=galleryPage*take
- $('#groupName').textContent=(query?'Resultados · ':'')+(last?`${start+1}–${Math.min(start+take,total)} de `:'')+new Intl.NumberFormat('es-ES',{useGrouping:'always'}).format(total)+(topic==='welcome'&&!query?' favoritas del taller':'')
+ $('#groupName').textContent=(query?'Resultados · ':'')+(last?`${start+1}–${Math.min(start+take,total)} de `:'')+new Intl.NumberFormat('es-ES',{useGrouping:'always'}).format(total)+(topic==='welcome'&&!query&&!filtering?' favoritas del taller':'')
  $('#pager').innerHTML=last?`<button data-art="catalogue:-1" aria-label="Anteriores" ${!galleryPage?'disabled':''}>‹</button><span>${galleryPage+1} / ${last+1}</span><button data-art="catalogue:1" aria-label="Siguientes" ${galleryPage===last?'disabled':''}>›</button>`:''
  const tiles=$('.tiles'),page=data.slice(start,start+take)
  $('.tileInfo').innerHTML=topic==='cinema'?btn('bucketPhoto','＋ Foto de palomitero'):topic==='pics'?btn('photo','＋ Crear con una foto'):topic==='mine'?btn('manage','Organizar creaciones'):page.some(s=>s.postal)?btn('credits','Autoría y licencias · Wikimedia Commons'):''
  tiles.dataset.size=compact
- tiles.innerHTML=page.map(renderCard).join('')||'<p>'+(query?'Prueba otro nombre o busca una palabra más corta.':topic==='cinema'?'Sube tu foto aquí o abre Decorar mi agenda desde Sarriguren Center para usar las fotos de Cine.':topic==='f'?'Elige una pegatina en la hoja y pulsa Ajustar → Favorita.':topic==='mine'||topic==='pics'?'Selecciona una pegatina o una foto en la hoja y pulsa Ajustar → Guardar creación.':'Cuando uses una pegatina la verás aquí.')+'</p>'
+ tiles.innerHTML=page.map(renderCard).join('')||'<p>'+(query||filtering?'Prueba a limpiar los filtros o busca otro nombre.':topic==='cinema'?'Sube tu foto aquí o abre Decorar mi agenda desde Sarriguren Center para usar las fotos de Cine.':topic==='f'?'Elige una pegatina en la hoja y pulsa Ajustar → Favorita.':topic==='mine'||topic==='pics'?'Selecciona una pegatina o una foto en la hoja y pulsa Ajustar → Guardar creación.':'Cuando uses una pegatina la verás aquí.')+'</p>'
  fiesta.sweep()
  ;[...tiles.children].forEach((el,i)=>{
   const s=page[i]
-  if(s?.animated)fiesta.bind(el,{magic:true},true)
+  if(s?.animated&&!s.photo)fiesta.bind(el,{magic:true},true)
   if(s?.creation){
    const part=s.creation.parts[0]
    el.querySelector('.miniCreation').append(piece({...part,x:50,y:50,w:85,h:60},-4))
@@ -760,7 +779,7 @@ function compose(attachment){
  }
 }
 function settingsCard(){
- return `<article><h2>Mi álbum · ${yr()}</h2><p>El papel y la tapa se pueden cambiar cada año. Solo tú ves tus notas y dibujos.</p>${btn('packs','Pegatinas · Retro y realistas')+btn('page','✎ Diseñar hojas')+btn('cover','Diseñar tapa')+btn('bookmarks','★ Marcapáginas')+btn('album','Recuerdos y PDF')+btn('keys','Mi álbum y códigos')+btn('prefs','Movimiento y sonidos')}</article>`
+ return `<article><h2>Mi álbum · ${yr()}</h2><p>El papel y la tapa se pueden cambiar cada año. Solo tú ves tus notas y dibujos.</p>${btn('packs','Pegatinas · Ilustraciones y fotografías')+btn('page','✎ Diseñar hojas')+btn('cover','Diseñar tapa')+btn('bookmarks','★ Marcapáginas')+btn('album','Recuerdos y PDF')+btn('keys','Mi álbum y códigos')+btn('prefs','Movimiento y sonidos')}</article>`
 }
 function keysPanel(){
  panel('Mi álbum',`${contacts()?`<p>Tu dirección para recibir sobres de ${user()?'Nerea':'papá'}. Comparte solo esta dirección.</p><input readonly value="${e(state.address)}">${btn('copy','Copiar dirección')}`:''}
@@ -983,7 +1002,7 @@ async function action(a){
  }
  if(op==='gallery'||op==='topic'){
   if(op==='gallery'||(v!=='retro'&&v!=='real'))replacing=null
-  if(v)artGroup=''
+  if(v){artGroup='';facets={}}
   if(v){topic=v;q='';galleryPage=0;if(!['welcome','live',...fiesta.groups.map(g=>g[0]),...atelier.packs.map(p=>p.id)].includes(v)&&!v.startsWith('live-'))swatch=''}
   cinema=draft.cinema||[]
   if(topic==='cinema'&&window.cinemaAlbum&&user()){
@@ -1115,7 +1134,7 @@ document.addEventListener('input',ev=>{
  if(t.id==='finishGallery'){galleryStyle=+t.value;return results()}
  if(t.dataset.pref){fiesta.configure({[t.dataset.pref]:t.checked});render();return}
  if(t.id==='transparency'&&editing)return changeAlpha(t.value)
- if(t.id==='findArt'){q=t.value;galleryPage=0;results()}
+ if(t.id==='findArt'){q=t.value;if(q&&topic==='welcome'){topic='all';$('#collections').value=topic}galleryPage=0;results()}
  if(!k||!editing)return
  const o=t.closest('[data-fields=style]')?draft.years[yr()]:item()
  if(o.path&&k==='w')o.h*=+t.value/o.w

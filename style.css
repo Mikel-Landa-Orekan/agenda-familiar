@@ -212,3 +212,30 @@ main:has(.month){padding-top:4px}
 .month .grid{gap:3px}.moStats,.moBar,.moModes{margin-block:2px}
 .moModes button{min-height:29px;padding:4px}
 }
+
+.memoLine{display:flex;align-items:center;justify-content:space-between;gap:8px;min-width:0}
+.memoLine>label,.memoLine>input{flex:1;min-width:0}
+.memoLine :is(h1,h2,input){margin:0}
+.memoLine button,.memoLine button.main{width:auto;margin:0;font-size:14px;padding:8px 13px}
+.memo .memoLine:first-child{margin-bottom:10px}
+.memoTabs{display:flex;gap:6px;overflow:auto;scrollbar-width:thin;padding:10px 0}
+.memoTabs button{flex:none;padding:7px 12px;font-size:14px;min-height:37px}
+.memoTabs .active{color:white;background:var(--brand)}
+.memoCard{border-left:5px solid var(--brand);margin-top:10px;padding:14px}
+.memoCard.notice{border-left-color:#d08038}
+.memoCard.reminder{border-left-color:#9367b0}
+.memoCard.completed{background:#f3f5f2}
+.memoCard p{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.45}
+.memoCard strong{display:block;color:var(--brand);font-size:14px;margin-bottom:8px}
+.memoCard>.memoLine:last-child{margin:10px 0 0}
+.memoCard button:last-child{color:#982d35;background:#fbeae7}
+.memoEditor details{margin:10px 0;padding:12px;border-radius:12px;background:var(--light)}
+.memoEditor summary{font-weight:bold;cursor:pointer;color:var(--brand)}
+.memoEditor input[type=checkbox]{flex:none}
+.memoEditor textarea{resize:vertical;cursor:text}
+.memoEditor textarea+label[hidden],.memoEditor [hidden]{display:none}
+.memoEditor small{margin-top:6px}
+.memoPreview{padding:9px 0;overflow-wrap:anywhere;border-bottom:1px solid #e8e4de}
+#memoSummary{margin-bottom:14px}
+@media(max-width:395px){body.ready nav button{min-width:0;letter-spacing:-.3px;font-size:11px;padding-inline:0}.memoCard .memoLine button{padding:7px 10px}}
+@media(max-height:500px){.memoEditor textarea{height:80px;min-height:68px}.memoEditor label{margin:6px 0}}
