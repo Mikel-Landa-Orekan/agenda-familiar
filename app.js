@@ -489,7 +489,7 @@ function calendar(){
   const status=scopes().includes('custody')&&item?.custody?.status
   const ink=status&&palette()==='both'&&status!=='pending'?dateInk(item.custody,!nightsOnly()&&scopes().includes('school')&&item.school,item.custody.holiday?.length||[0,6].includes(new Date(d+'T12:00:00').getDay())):null
   const attr=ink?' data-ink="'+e(ink.color)+'" data-shadow="'+e(ink.shadow)+'"':''
-  html+=button('pick:'+d,(status?paintDay(item.custody,!nightsOnly()&&scopes().includes('school')&&item.school,d):'')+'<span'+attr+'>'+Number(d.slice(8))+'</span><small'+attr+'>'+moMarks(item,status)+'</small>',[status&&item.custody.provisional&&palette()!=='both'?'provisional':'',scopes().includes('custody')?tone(status&&!share(item.custody)?'pending':status):'',[0,6].includes(new Date(d+'T12:00:00').getDay())||status&&item.custody.holiday?.length?'moRed':'',d===today()?'today':'',d===day?'chosen':''].join(' '))
+  html+=button('pick:'+d,(status?paintDay(item.custody,!nightsOnly()&&scopes().includes('school')&&item.school,d):'')+'<span'+attr+'>'+Number(d.slice(8))+'</span><small'+attr+'>'+moMarks(item,status)+'</small>'+studio.monthSticker(d),[status&&item.custody.provisional&&palette()!=='both'?'provisional':'',scopes().includes('custody')?tone(status&&!share(item.custody)?'pending':status):'',[0,6].includes(new Date(d+'T12:00:00').getDay())||status&&item.custody.holiday?.length?'moRed':'',d===today()?'today':'',d===day?'chosen':''].join(' '))
  }
  return html+'</div>'+legend()+colorControl()+(scopes().includes('custody')&&Object.entries(data.days).some(([d,v])=>first(d)===first(day)&&v.custody?.provisional)?'<small class="draft-key">Fechas provisionales</small>':'')+'</article><article><h2>'+format(day)+'</h2>'+notes(day)+controls()+'</article>'
 }

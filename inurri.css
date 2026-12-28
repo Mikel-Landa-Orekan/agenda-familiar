@@ -1,0 +1,36 @@
+.workshop .artFamilies{display:grid;grid-template-columns:1fr 1.2fr 1.35fr;gap:4px;grid-column:1/-1;background:#52351e10;padding:3px;border-radius:12px}
+.workshop .artFamilies button{font:600 12px system-ui;min-width:0;padding:7px 2px;background:transparent;color:#644632;border:0;box-shadow:none;border-radius:9px}
+.workshop .artFamilies button[aria-pressed=true]{background:#205957;color:#fff;box-shadow:0 2px 4px #2342}
+.workshop .finder .privatePacks{display:flex;gap:4px;align-items:center;grid-column:1/-1}
+.workshop .privatePacks select{flex:1;min-width:0;width:0}
+.workshop .privatePacks button{padding:5px;font:600 12px system-ui;width:auto}
+.workshop .finder.isPack .packs,.workshop .finder.isPack #collections,.workshop .finder.isPack #colourFilter{display:none}
+.workshop .finder.isPack #findArt{grid-column:1/-1}
+.workshop .kitOptions:has(.packFinish){grid-template-columns:minmax(0,1fr) auto auto auto}
+.artpanel .importArt{display:block;border:1px dashed #568882;border-radius:12px;padding:12px;color:#24504b;background:#eff7f3;font:600 14px system-ui;text-align:center;cursor:pointer}
+.artpanel .importArt input{display:block;width:100%;margin-top:8px;font-size:13px}
+.monthArt{position:absolute;z-index:2;right:1px;top:1px;width:min(34%,21px);height:auto;pointer-events:none;filter:drop-shadow(0 1px 1px #fff)}
+@media(orientation:landscape) and (max-height:480px){
+.workshop .finder.isPack{grid-template-columns:1fr 1fr}
+.workshop .finder.isPack :is(.artFamilies,#findArt,.privatePacks){grid-column:auto}
+.workshop .finder.isPack .kitOptions{grid-column:2}
+.workshop .finder.isPack .cataloguePager{grid-column:1/-1;justify-content:center;gap:14px}
+}
+.workshop .finder :is(.packs,.cataloguePager,.kitOptions){grid-row:auto}
+.workshop .packUpload{grid-column:1/-1}
+.workshop .finder .swapping button,.workshop .finder .kitOptions[hidden]{display:none}
+.workshop .artFamilies:has(button:nth-child(2):last-child){grid-template-columns:1fr 1fr}
+.workshop .finder .privatePacks select{font-size:13px;padding:5px}
+@media(orientation:landscape) and (max-height:480px){
+.workshop .finder.isPack .cataloguePager{grid-column:1/-1;grid-row:auto}
+.workshop .finder.isPack .kitOptions{grid-row:2}
+}
+.workshop .finder.notInstalled>:not(.artFamilies){display:none}
+
+.offlineArt{background:#fffbf4;color:#204e4a;font:15px system-ui;margin:16px auto;width:92%;max-width:780px}
+.offlineArt nav{display:flex;gap:6px;position:sticky;top:0;padding:12px 0;background:#fffbf4}
+.offlineArt :is(input,select,button){padding:10px;border:1px solid #cdbfa8;border-radius:10px;min-width:0}
+.offlineArt button{background:#205957;color:white}
+.offlineArt main{display:grid;grid-template-columns:repeat(auto-fill,minmax(95px,1fr));gap:7px}
+.offlineArt figure{margin:0;text-align:center;font-size:12px;background:white;border-radius:10px;padding:8px;overflow-wrap:anywhere}
+.offlineArt img{display:block;width:100%;aspect-ratio:1}

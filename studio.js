@@ -32,6 +32,8 @@ async function remote(op,p={},secret=key()){
 }
 function receive(v){state=v;db=v.content||{};available=true}
 async function sync(){
+ await inurri.ready
+ refreshArt()
  if(editing)return
  try{receive(await remote('read'))}catch{available=false;db={};state={};flash('No se pudo cargar la decoración. Pulsa ↻ para reintentar.')}
 }
@@ -66,9 +68,15 @@ function tools(d,right){
  const marked=db.marks?.includes(d),mark=marked?'Quitar marcapáginas':'Marcar día'
  return '<div class="artTools"><button aria-label="'+mark+'" title="'+mark+'" aria-pressed="'+!!marked+'" data-art="mark:'+d+'">'+icon('mark')+'</button>'+sheetTools(d)+'<button title="Decorar hoja" aria-label="Decorar hoja" data-art="'+(right?'edit:right':'edit')+'">'+icon('paint')+'<span>Decorar</span></button></div>'
 }
-function matches(o,d,front){
+function monthSticker(d){
+ if(previewing())return ''
+ const o=items().findLast(t=>t.inurri&&inurri.assets.has(t.inurri)&&matches(t,d,false,true))
+ const s=o&&inurri.assets.get(o.inurri)
+ return s?'<img class="monthArt" src="'+s.thumb+'" alt="'+e(s.name)+'">':''
+}
+function matches(o,d,front,anySheet=false){
  if(front)return o.cover===d.slice(0,4)
- if((o.sheet||0)!==sheet(d))return false
+ if(!anySheet&&(o.sheet||0)!==sheet(d))return false
  if(o.cover||o.from>d||o.to<d)return false
  const t=data.days[d]||{}
  switch(o.when){
@@ -82,6 +90,7 @@ function matches(o,d,front){
 }
 
 function layerName(o){
+ if(o.inurri)return inurri.assets.get(o.inurri)?.name||'Pegatina local'
  return o.text?.slice(0,42)||(o.path?'Dibujo':o.photo?'Fotografía':'Pegatina')
 }
 // Back to front. The divider represents the ink already printed on this page.
@@ -156,7 +165,11 @@ function piece(o,i){
 
  el.dataset.finish=Math.max(0,Math.min(16,Number(o.finish)||0))
  el.classList.toggle('pinned',!!o.lock)
- if(o.magicId&&fiesta.byId.has(o.magicId)){
+ if(o.inurri){
+  const s=inurri.assets.get(o.inurri)
+  if(s){const img=new Image();img.src=s.image;img.alt=s.name;img.draggable=false;inner.append(img)}
+  else{inner.textContent='◇';inner.title='Instala la colección en Ajustes'}
+ }else if(o.magicId&&fiesta.byId.has(o.magicId)){
   inner.innerHTML=fiesta.svg(fiesta.byId.get(o.magicId))
  }else if(o.postal&&Object.hasOwn(postales,o.postal)){
   const img=new Image();img.src='../iruna/'+o.postal+'.jpg';img.alt=postales[o.postal][0];img.draggable=false
@@ -355,6 +368,7 @@ function add(o){
  snapshot()
  const visible=items().filter(t=>matches(t,day,closed))
  const choices=[[50,50],[77,74],[23,27],[77,27],[23,74],[50,73],[50,28]]
+ if(o.inurri&&!closed)choices.unshift([77,73])
  const distance=([x,y])=>Math.min(...visible.map(t=>Math.hypot((x-t.x)*.8,y-t.y)-t.w*.35))
  const [x,y]=visible.length?choices.sort((a,b)=>distance(b)-distance(a))[0]:choices[0]
  selected=draft.items.push({from:day,to:day,cover:closed?yr():null,x,y,w:23,r:-6,alpha:100,...o,sheet:closed?0:sheet(day)})-1
@@ -377,7 +391,7 @@ let cinema=[]
 
 
 const clean=s=>String(s||'').toLowerCase().normalize('NFD').replace(/\p{M}/gu,'')
-const cardRef=o=>o.magicId?'magic:'+o.magicId:o.postal?'postal:'+o.postal:o.stamp?(o.magic?'dance:':'stamp:')+o.stamp:Number.isInteger(o.art)?'art:'+o.art:o.emoji
+const cardRef=o=>o.inurri?'inurri:'+o.inurri:o.magicId?'magic:'+o.magicId:o.postal?'postal:'+o.postal:o.stamp?(o.magic?'dance:':'stamp:')+o.stamp:Number.isInteger(o.art)?'art:'+o.art:o.emoji
 function pick(o){
  const ref=cardRef(o)
  add({...o,finish:galleryStyle})
@@ -409,13 +423,40 @@ const catalogue=[
  ...stickers.map(([emoji,name,group,tags],i)=>({ref:i,topic:String(group),name,search:clean([name,emoji,tags].join(' ')),emoji}))
 ]
 const byRef=new Map(catalogue.map(s=>[s.ref,s]))
+let artGroup='',replacing=null
+const privateTopic=()=>topic==='retro'||topic==='real'
+function refreshArt(){
+ for(const s of inurri.assets.values()){
+  const ref='inurri:'+s.id,entry={ref,topic:s.style,group:s.group,name:s.name,search:clean([s.name,s.group,s.tags].join(' ')),photo:s.thumb}
+  if(byRef.has(ref))Object.assign(byRef.get(ref),entry)
+  else{catalogue.push(entry);byRef.set(ref,entry)}
+ }
+}
+function importBox(){
+ return '<label class="importArt">Instalar o ampliar colección<input type="file" id="importArt" accept=".json,application/json"></label><p role="status" id="artStatus">Elige Inurri.json de Descargas. Las imágenes se guardan en este dispositivo.</p>'
+}
+document.addEventListener('change',async ev=>{
+ const t=ev.target
+ if(t.id==='artGroup'&&!editing)return
+ if(t.id==='artGroup'){artGroup=t.value;galleryPage=0;results()}
+ if(t.id!=='importArt'||!t.files.length)return
+ const status=$('#artStatus');t.disabled=true;status.textContent='Instalando…'
+ try{
+  await inurri.install(t.files[0]);refreshArt()
+  status.textContent=inurri.assets.size+' pegatinas instaladas. Abre la agenda y entra en Pegatinas.'
+  if(t.isConnected&&editing&&modal.classList.contains('workshop'))gallery()
+ }catch{status.textContent='No se pudo instalar. Comprueba el archivo y el espacio disponible.'}
+ finally{t.disabled=false;t.value=''}
+})
 const featured=['magic:fireworks0','magic:balloon3','magic:plane0','magic:luxe.helium2','magic:pets.dog1','magic:luxe.guirnalda','magic:iruna.ayto','magic:fiesta.giant','magic:rojillo.campo','magic:fun2','dance:dogs.111','dance:cats.73','magic:gift3','magic:wheel2','magic:pop8','magic:fairy6','magic:heart0','magic:music3','magic:flower2','magic:butterfly2','magic:rocket4','magic:rain1','magic:lights0','magic:orbit1','magic:disco5','magic:candle0','magic:confetti2'].map(k=>byRef.get(k)).filter(Boolean)
 const localTopics=['iruna','fiesta','comparsa','rojillo','navarra','live-navarra','postal']
 let listed=[]
 function gallery(){
  const options=[...sections,['Mis carpetas',(draft.folders||[]).map((f,i)=>['custom'+i,f.name])]].map(([name,group])=>`<optgroup label="${name}">${group.map(([id,text])=>`<option value="${id}" ${id===topic?'selected':''}>${e(text)}</option>`).join('')}</optgroup>`).join('')
- panel('El taller de Nerea',`<div class="finder">
- <input id="findArt" type="search" autocomplete="off" placeholder="Busca en todo el álbum…" aria-label="Buscar en todo el álbum" value="${e(q)}">
+ panel(replacing?'Cambiar pegatina':'El taller de Nerea',`<div class="finder ${privateTopic()?'isPack':''}">
+ <div class="artFamilies">${[['welcome','Taller'],['retro','Retro Inurri'],['real','Hiperrealista']].filter(([id])=>!replacing||id!=='welcome').map(([id,title])=>'<button data-art="topic:'+id+'" aria-pressed="'+(privateTopic()?topic===id:id==='welcome')+'">'+title+'</button>').join('')}</div>
+ ${privateTopic()?'<div class="privatePacks"><select id="artGroup" aria-label="Tema"><option value="">Todo</option>'+[...new Set(catalogue.filter(s=>s.topic===topic).map(s=>s.group))].sort((a,b)=>a.localeCompare(b,'es')).map(g=>'<option '+(artGroup===g?'selected':'')+'>'+e(g)+'</option>').join('')+'</select>'+btn('topic:f','♥ Favoritas')+btn('topic:r','Recientes')+'</div>':''}
+ <input id="findArt" type="search" autocomplete="off" placeholder="Buscar pegatinas…" aria-label="Buscar pegatinas" value="${e(q)}">
  <select aria-label="Colección" id="collections">${options}</select>
  <div class="packs">${shortcuts.map(([id,t])=>btn('topic:'+id,t)).join('')}</div>
  <div class="kitOptions"><select id="finishGallery" aria-label="Acabado de la pegatina">${list(finishes,galleryStyle)}</select>
@@ -426,6 +467,11 @@ function gallery(){
  <div class="cataloguePager"><span id="groupName" role="status"></span><div id="pager"></div></div></div>
  <div class="tileInfo"></div><div class="tiles"></div>`)
  modal.classList.add('gallery','workshop')
+ if(privateTopic()){
+  $('#finishGallery').classList.add('packFinish')
+  if(replacing){modal.querySelector('.kitOptions').hidden=true;modal.querySelector('.privatePacks').classList.add('swapping')}
+  if(!inurri.assets.size){$('.finder').classList.add('notInstalled');$('.tiles').innerHTML='<div class="packUpload">'+importBox()+'</div>';listed=[];return}
+ }
  results()
  const chosen=$('.packs button[aria-pressed=true]')
  if(chosen)chosen.parentNode.scrollLeft=Math.max(0,chosen.offsetLeft-chosen.parentNode.offsetLeft-90)
@@ -446,12 +492,12 @@ function results(){
  const photos=cinema.map(({name,photo},i)=>({ref:'bucket:'+i,topic:'cinema',search:clean('palomitero '+name),name,photo:pic(photo)}))
  const saved=topic==='f'?draft.favs:topic==='r'?draft.recent:null
  const projects=(draft.projects||[]).map((obj,i)=>({name:obj.name,ref:'reuse:'+i,topic:obj.parts.some(x=>x.photo)?'pics':'mine',search:clean(obj.name),creation:obj}))
- const matchesList=query?[...photos,...projects,...catalogue].filter(s=>words.every(w=>s.search.includes(w)))
+ const matchesList=privateTopic()?catalogue.filter(s=>s.topic===topic&&(!artGroup||s.group===artGroup)&&words.every(w=>s.search.includes(w)||w.length>3&&w.endsWith('s')&&s.search.includes(w.slice(0,-1)))):query?[...photos,...projects,...catalogue].filter(s=>words.every(w=>s.search.includes(w)))
    .sort((a,b)=>Number(clean(b.name).startsWith(query))-Number(clean(a.name).startsWith(query))):
    topic.startsWith('custom')?(draft.folders?.[+topic.slice(6)]?.refs||[]).map(k=>byRef.get(k)).filter(Boolean):topic==='cinema'?photos:topic==='f'||topic==='r'?(saved||[]).map(k=>byRef.get(k)).filter(Boolean):
    topic==='welcome'?featured:topic==='live'?animated:topic==='local'?catalogue.filter(s=>localTopics.includes(s.topic)).sort((a,b)=>localTopics.indexOf(a.topic)-localTopics.indexOf(b.topic)):
    topic==='mine'?projects:topic==='pics'?projects.filter(s=>s.topic==='pics'):catalogue.filter(s=>s.topic===topic)
- const data=swatch?matchesList.filter(s=>hasShade(s,swatch)):matchesList
+ const data=swatch&&!privateTopic()?matchesList.filter(s=>hasShade(s,swatch)):matchesList
  for(const b of document.querySelectorAll('.packs button'))b.setAttribute('aria-pressed',String(!query&&b.dataset.art==='topic:'+topic))
  listed=data
  const take=36,total=data.length,last=Math.max(0,Math.ceil(total/take)-1)
@@ -645,6 +691,7 @@ function hasShade(s,filter){
 function props(){
  const o=item()
  panel('Personalizar',`<section data-fields="item">
+ ${o.inurri?btn('swapLocal','Cambiar pegatina'):''}
  ${!closed?`<h3>¿En qué hojas?</h3><div class="looks">${['Día','Semana','Mes','Año'].map((t,i)=>btn('span:'+i,t)).join('')}</div>${field('from','Desde',o.from,'date')+field('to','Hasta',o.to,'date')}<label>Repetir<select data-field="when">${opt({all:'Todos los días',weekdays:'De lunes a viernes',weekend:'Fines de semana',holiday:'Vacaciones escolares',birthday:'Cumpleaños',father:'Con papá',other:'Con mamá'},o.when)}</select></label>`:''}
  ${['memo','bubble','tape'].includes(o.kind)?field('text','Texto',o.text,'text','maxlength="400"')+select('font','Letra',fonts,o.font)+field('color','Tinta',o.color,'color'):''}
  ${o.kind==='bubble'?select('shape','Bocadillo',['Diálogo','Pensamiento','Grito','Susurro'],o.shape)+field('fill','Fondo',o.fill,'color'):''}
@@ -713,7 +760,7 @@ function compose(attachment){
  }
 }
 function settingsCard(){
- return `<article><h2>Mi álbum · ${yr()}</h2><p>El papel y la tapa se pueden cambiar cada año. Solo tú ves tus notas y dibujos.</p>${btn('page','✎ Diseñar hojas')+btn('cover','Diseñar tapa')+btn('bookmarks','★ Marcapáginas')+btn('album','Recuerdos y PDF')+btn('keys','Mi álbum y códigos')+btn('prefs','Movimiento y sonidos')}</article>`
+ return `<article><h2>Mi álbum · ${yr()}</h2><p>El papel y la tapa se pueden cambiar cada año. Solo tú ves tus notas y dibujos.</p>${btn('packs','Pegatinas · Retro y realistas')+btn('page','✎ Diseñar hojas')+btn('cover','Diseñar tapa')+btn('bookmarks','★ Marcapáginas')+btn('album','Recuerdos y PDF')+btn('keys','Mi álbum y códigos')+btn('prefs','Movimiento y sonidos')}</article>`
 }
 function keysPanel(){
  panel('Mi álbum',`${contacts()?`<p>Tu dirección para recibir sobres de ${user()?'Nerea':'papá'}. Comparte solo esta dirección.</p><input readonly value="${e(state.address)}">${btn('copy','Copiar dirección')}`:''}
@@ -796,7 +843,16 @@ async function action(a){
  const [op,v,page]=a.split(':'),o=item()
  welcoming=false;clearTimeout(openingTimer)
  if(!available&&!['exit','open','close'].includes(op))throw Error('Actualiza la agenda antes de decorar.')
- if(op==='exit')return repaint()
+ if(op==='exit'){replacing=null;return repaint()}
+ if(op==='packs')return panel('Mis pegatinas', '<p>'+inurri.assets.size+' instaladas en este dispositivo.</p>'+importBox())
+ if(op==='swapLocal'&&o?.inurri){replacing=o;return action('topic:'+(inurri.assets.get(o.inurri)?.style||'retro'))}
+ if(op==='inurri'&&editing&&inurri.assets.has(v)){
+  if(!replacing)return pick({kind:'illustrated',inurri:v,w:27,r:0})
+  if(replacing!==o)return
+  snapshot();o.inurri=v;replacing=null
+  draft.recent=[a,...(draft.recent||[]).filter(n=>n!==a)].slice(0,48)
+  return repaint()
+ }
  if(op==='bookmarks')return panel('Mis marcapáginas',(db.marks||[]).map(d=>btn('goto:'+d,e(d))).join('')||'Pulsa el marcapáginas junto a la fecha para guardar una fecha.')
  if(op==='sheets')return pageMenu(v)
  if(op==='more'||op==='sheet'){
@@ -926,6 +982,8 @@ async function action(a){
   editRight=false;editing=false;draft=null;undo=[];selected=-1;pen='';repaint();if(op==='save')flash('Álbum guardado ✓');return
  }
  if(op==='gallery'||op==='topic'){
+  if(op==='gallery'||(v!=='retro'&&v!=='real'))replacing=null
+  if(v)artGroup=''
   if(v){topic=v;q='';galleryPage=0;if(!['welcome','live',...fiesta.groups.map(g=>g[0]),...atelier.packs.map(p=>p.id)].includes(v)&&!v.startsWith('live-'))swatch=''}
   cinema=draft.cinema||[]
   if(topic==='cinema'&&window.cinemaAlbum&&user()){
@@ -1071,7 +1129,7 @@ window.addEventListener('beforeunload',ev=>{if(editing&&undo.length){ev.preventD
 function start(){closed=get('start')==='cover';if(closed||location.search.includes('studio=1'))tab='book'
  if(tab==='book'&&!closed&&get('start')!=='last'){welcoming=closed=!matchMedia('(prefers-reduced-motion: reduce)').matches}
  if(get('start')==='last'&&/^\d{4}-\d\d-\d\d$/.test(get('lastDay')))day=get('lastDay')}
-return {moving:()=>moving,sync,bookView,paintPages,sheet,sheetTools,enter,bindingColor:()=>style().hide,changeBinding:async v=>{if(available&&db.years?.[yr()])await commit({...db,years:{...db.years,[yr()]:{...style(),hide:v}}})},mount,decorate,settingsCard,mail,start,editing:()=>editing,closed:()=>closed,reset:()=>{closed=false;welcoming=false;clearTimeout(openingTimer)},
+return {monthSticker,moving:()=>moving,sync,bookView,paintPages,sheet,sheetTools,enter,bindingColor:()=>style().hide,changeBinding:async v=>{if(available&&db.years?.[yr()])await commit({...db,years:{...db.years,[yr()]:{...style(),hide:v}}})},mount,decorate,settingsCard,mail,start,editing:()=>editing,closed:()=>closed,reset:()=>{closed=false;welcoming=false;clearTimeout(openingTimer)},
  tools,close:()=>previewing()?'':btn('close',icon('book')+'Cerrar libro')}
 
 })()
