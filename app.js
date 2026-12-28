@@ -130,7 +130,7 @@ async function connect(force=false){
    // The server may have linked this device before an interrupted response.
    await api('read',{from:today(),to:today()},k)
   }
-  save('token',k);token=k;inv=null;if(ios)bridgeCookie('',0);if(android)save('offerWidget','1')
+  save('token',k);token=k;inv=null;if(ios)bridgeCookie('',0);if(android||ios)save('offerWidget','1')
   for(const key of ['pending','attempt'])localStorage.removeItem(prefix+key)
   nowReady=true
   await load()
@@ -417,14 +417,59 @@ function moMarks(item,status){
  }
  return (status==='pending'?'?':'')+items.slice(0,2).map(([m,label])=>'<svg role="img" aria-label="'+label+'" viewBox="0 0 24 24"><path d="'+paths[m]+'"/></svg>').join('')+(items.length>2?'+':'')
 }
-const widgetApk='https://github.com/Mikel-Landa-Orekan/agenda-familiar/releases/download/widget-v2.1/Agenda-Hoy-2.1.apk'
+const widgetApk='https://github.com/Mikel-Landa-Orekan/agenda-familiar/releases/download/widget-v2.2/Agenda-Hoy-2.2.apk'
 async function widgetApi(op){
  const response=await fetch(base.replace('agenda_familiar_v1','agenda_widget_v2'),{method:'POST',headers:{apikey,'content-type':'application/json'},cache:'no-store',body:JSON.stringify({op,token})})
  if(!response.ok)throw Error('No se pudo conectar el widget. Revisa tu acceso e inténtalo de nuevo.')
  return response.json()
 }
+async function iphoneWidget(){
+ const ctl=modal.querySelector('[data-act=iosCopy]')
+ if(!ctl||ctl.disabled)return
+ ctl.disabled=true
+ const status=modal.querySelector('[role=status]')
+ status.textContent='Preparando el widget…'
+ try{
+  const source=(async()=>{
+   const r=await fetch('../Agenda-Hoy.txt?v=1',{cache:'no-store'})
+   if(!r.ok)throw Error()
+   const text=await r.text()
+   if(!text.startsWith('// Agenda · Hoy')||!text.includes('__PAIR__'))throw Error()
+   const key=await widgetApi('issue')
+   if(!valid(key)||!ctl.isConnected||!modal.open)throw Error()
+   return text.replace('__PAIR__',key)
+  })()
+  let copied=false
+  try{
+   if(window.ClipboardItem){
+    await navigator.clipboard.write([new ClipboardItem({'text/plain':source.then(s=>new Blob([s],{type:'text/plain'}))})])
+    copied=true
+   }
+  }catch{}
+  const script=await source
+  if(!ctl.isConnected||!modal.open)return
+  if(!copied){
+   const box=modal.querySelector('textarea')
+   box.value=script
+   const retry=modal.querySelector('[data-act=iosRetry]')
+   retry.hidden=false
+   retry.onclick=async()=>{
+    try{await navigator.clipboard.writeText(box.value);retry.hidden=true;box.hidden=true;status.textContent='Copiado. Pégalo en Scriptable y pulsa ▶.'}
+    catch{box.hidden=false;box.focus();box.select();status.textContent='Selecciona todo el texto y pulsa Copiar.'}
+   }
+   status.textContent='Listo. Pulsa Copiar para continuar.'
+  }else status.textContent='Copiado. Pégalo en Scriptable y pulsa ▶.'
+  ctl.hidden=true
+  save('offerWidget','0')
+ }catch{status.textContent='No se pudo preparar. Revisa la conexión y vuelve a intentarlo.';ctl.disabled=false}
+}
 function widgetPanel(){
- modal.innerHTML='<h2>Agenda · Hoy</h2><p>El widget muestra el día de hoy en tu pantalla de inicio. Quien vea la pantalla podrá leerlo.</p><p><b>1.</b> Instala Agenda · Hoy 2.1 y vuelve aquí. Si ya tienes la versión 2.0, pulsa Actualizar sin desinstalar. Si ya estaba vinculada, no necesitas el segundo paso.</p><a class="apkLink" download href="'+widgetApk+'">Descargar para Android</a><p><b>2.</b> Cuando esté instalado, pulsa aquí.</p>'+button('pairWidget','Vincular widget','main')+button('cancel','Cerrar')
+ if(ios){
+  modal.innerHTML='<h2>Agenda · Hoy para iPhone</h2><p>Tu día en la pantalla de inicio. Quien vea la pantalla podrá leerlo. iOS decide cuándo actualizarlo, con un intervalo solicitado de 30 minutos.</p><p><b>1.</b> Instala Scriptable (gratis, 16+) y vuelve aquí.</p><a class="apkLink" href="https://apps.apple.com/es/app/scriptable/id1405459188" target="_blank" rel="noopener">Ver en App Store</a><p><b>2.</b> Copia el widget privado. Tienes 10 minutos para activarlo. No lo compartas.</p>'+button('iosCopy','Copiar mi widget','main')+'<p role="status"></p><button hidden data-act="iosRetry">Copiar</button><textarea hidden readonly aria-label="Widget privado"></textarea><p><b>3.</b> En Scriptable toca <b>+</b>, pega el contenido y pulsa <b>▶</b>. Guarda con <b>Done</b>.</p><p><b>4.</b> Mantén pulsado el fondo de Inicio. En Editar → Añadir widget elige <b>Scriptable</b> mediano. Mantén pulsado el widget → Editar widget → Script y elige el que acabas de guardar.</p>'+button('cancel','Cerrar')
+  modal.showModal()
+  return
+ }
+ modal.innerHTML='<h2>Agenda · Hoy</h2><p>El widget muestra el día de hoy en tu pantalla de inicio. Quien vea la pantalla podrá leerlo.</p><p><b>1.</b> Instala Agenda · Hoy 2.2 y vuelve aquí. Se actualiza aproximadamente cada 30 minutos. Si ya tienes la versión 2.0 o 2.1, pulsa Actualizar sin desinstalar. Si ya estaba vinculada, no necesitas el segundo paso.</p><a class="apkLink" download href="'+widgetApk+'">Descargar para Android</a><p><b>2.</b> Cuando esté instalado, pulsa aquí.</p>'+button('pairWidget','Vincular widget','main')+button('cancel','Cerrar')
  modal.showModal()
 }
 async function linkWidget(){
@@ -712,13 +757,13 @@ function inbox(){
 function privateInvite(){return location.origin+location.pathname+(get('family')==='other'?'?family=other':'')+'#invite='+get('pending')}
 function settings(){
  if(previewing())return '<h1>Vista previa</h1><article><h2>'+modes[preview]+'</h2><p>Solo lectura · Calendarios predeterminados</p>'+scopes().map(k=>'<p>'+glyph[k]+' '+labels[k]+'</p>').join('')+button('views','Cambiar vista')+button('view:owner','Volver a mi agenda','main')+'</article>'
- return installPanel()+'<h1>Ajustes</h1>'+studio.settingsCard()+paperSettings()+'<article><h2>'+e(data.name)+'</h2><label>Al abrir<select id="start">'+opt({home:'Resumen de hoy',calendar:'Calendario mensual',cover:'Portada',book:'Agenda manuscrita',last:'Última vista'},get('start')||'home')+'</select></label>'+(data.role==='reader'&&data.scopes.includes('custody')?'<label>Colores de custodia<select id="family">'+opt({father:'Familia de Mikel',other:'Familia de Miryam'},palette())+'</select></label>':'')+'<h3>Mis calendarios</h3>'+data.scopes.map(k=>'<label class="check"><input type=checkbox data-scope="'+k+'" '+(scopes().includes(k)?'checked':'')+'>'+labels[k]+'</label>').join('')+'</article><article>'+button('push','Activar notificaciones')+button('unpush','Desactivar notificaciones')+(android?button('widget','Instalar o actualizar widget · 2.1')+button('removeWidget','Desvincular Agenda · Hoy'):'')+button('unlink','Desvincular teléfono')+'</article><small>Los permisos se gestionan desde el ordenador. Esta agenda requiere Internet.</small>'}
+ return installPanel()+'<h1>Ajustes</h1>'+studio.settingsCard()+paperSettings()+'<article><h2>'+e(data.name)+'</h2><label>Al abrir<select id="start">'+opt({home:'Resumen de hoy',calendar:'Calendario mensual',cover:'Portada',book:'Agenda manuscrita',last:'Última vista'},get('start')||'home')+'</select></label>'+(data.role==='reader'&&data.scopes.includes('custody')?'<label>Colores de custodia<select id="family">'+opt({father:'Familia de Mikel',other:'Familia de Miryam'},palette())+'</select></label>':'')+'<h3>Mis calendarios</h3>'+data.scopes.map(k=>'<label class="check"><input type=checkbox data-scope="'+k+'" '+(scopes().includes(k)?'checked':'')+'>'+labels[k]+'</label>').join('')+'</article><article>'+button('push','Activar notificaciones')+button('unpush','Desactivar notificaciones')+(android||ios?button('widget',ios?'Añadir widget al iPhone':'Instalar o actualizar widget · 2.2')+button('removeWidget','Desvincular Agenda · Hoy'):'')+button('unlink','Desvincular teléfono')+'</article><small>Los permisos se gestionan desde el ordenador. Esta agenda requiere Internet.</small>'}
 function render(){
  const nav={home:['⌂','Hoy'],calendar:['▦','Mes'],book:['✎','Agenda'],inbox:['♡','Avisos'],settings:['⚙','Ajustes']}
  if(!nav[tab])tab='home'
  heading()
  $('nav').innerHTML=Object.entries(nav).map(([k,[i,t]])=>button(k,'<b>'+i+'</b>'+t+(k==='inbox'&&!previewing()&&data.messages.some(m=>m.state==='pendiente')?' •':''),tab===k?'active':'')).join('')
- app.innerHTML=(nowReady&&!previewing()&&tab!=='settings'||android&&!standalone()&&!installed&&get('offerWidget')==='1'&&tab==='home'&&!previewing()?installPanel():'')+(android&&get('offerWidget')==='1'&&!previewing()&&tab==='home'?'<section class="offerWidget">'+button('widget','Añadir widget a inicio')+button('skipWidget','Ahora no')+'</section>':'')+({calendar,book,home,inbox,settings})[tab]()
+ app.innerHTML=(nowReady&&!previewing()&&tab!=='settings'||android&&!standalone()&&!installed&&get('offerWidget')==='1'&&tab==='home'&&!previewing()?installPanel():'')+((android||ios)&&get('offerWidget')==='1'&&!previewing()&&tab==='home'?'<section class="offerWidget">'+button('widget','Añadir widget a inicio')+button('skipWidget','Ahora no')+'</section>':'')+({calendar,book,home,inbox,settings})[tab]()
  for(const node of app.querySelectorAll('.month [data-ink]')){node.style.color=node.dataset.ink;node.style.textShadow=node.dataset.shadow}
  for(const node of app.querySelectorAll('.month [data-key]'))node.style.background=familyFills(false)[node.dataset.key]||''
  styleBinding(studio.bindingColor());studio.mount()
@@ -813,6 +858,7 @@ async function act(a){
   }return
  }
  if(op==='push'||op==='unpush')return notify(op==='push')
+ if(op==='iosCopy')return iphoneWidget()
  if(op==='widget')return widgetPanel()
  if(op==='pairWidget')return linkWidget()
  if(op==='removeWidget'){if(confirm('¿Desvincular el widget de este teléfono?')){await widgetApi('remove');flash('Widget desvinculado.')}return}
