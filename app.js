@@ -417,14 +417,14 @@ function moMarks(item,status){
  }
  return (status==='pending'?'?':'')+items.slice(0,2).map(([m,label])=>'<svg role="img" aria-label="'+label+'" viewBox="0 0 24 24"><path d="'+paths[m]+'"/></svg>').join('')+(items.length>2?'+':'')
 }
-const widgetApk='https://github.com/Mikel-Landa-Orekan/agenda-familiar/releases/download/widget-v2/Agenda-Hoy.apk'
+const widgetApk='https://github.com/Mikel-Landa-Orekan/agenda-familiar/releases/download/widget-v2.1/Agenda-Hoy-2.1.apk'
 async function widgetApi(op){
  const response=await fetch(base.replace('agenda_familiar_v1','agenda_widget_v2'),{method:'POST',headers:{apikey,'content-type':'application/json'},cache:'no-store',body:JSON.stringify({op,token})})
  if(!response.ok)throw Error('No se pudo conectar el widget. Revisa tu acceso e inténtalo de nuevo.')
  return response.json()
 }
 function widgetPanel(){
- modal.innerHTML='<h2>Agenda · Hoy</h2><p>El widget muestra el día de hoy en tu pantalla de inicio. Quien vea la pantalla podrá leerlo.</p><p><b>1.</b> Instala el complemento y vuelve aquí.</p><a class="apkLink" download href="'+widgetApk+'">Descargar para Android</a><p><b>2.</b> Cuando esté instalado, pulsa aquí.</p>'+button('pairWidget','Vincular widget','main')+button('cancel','Cerrar')
+ modal.innerHTML='<h2>Agenda · Hoy</h2><p>El widget muestra el día de hoy en tu pantalla de inicio. Quien vea la pantalla podrá leerlo.</p><p><b>1.</b> Instala Agenda · Hoy 2.1 y vuelve aquí. Si ya tienes la versión 2.0, pulsa Actualizar sin desinstalar. Si ya estaba vinculada, no necesitas el segundo paso.</p><a class="apkLink" download href="'+widgetApk+'">Descargar para Android</a><p><b>2.</b> Cuando esté instalado, pulsa aquí.</p>'+button('pairWidget','Vincular widget','main')+button('cancel','Cerrar')
  modal.showModal()
 }
 async function linkWidget(){
@@ -712,7 +712,7 @@ function inbox(){
 function privateInvite(){return location.origin+location.pathname+(get('family')==='other'?'?family=other':'')+'#invite='+get('pending')}
 function settings(){
  if(previewing())return '<h1>Vista previa</h1><article><h2>'+modes[preview]+'</h2><p>Solo lectura · Calendarios predeterminados</p>'+scopes().map(k=>'<p>'+glyph[k]+' '+labels[k]+'</p>').join('')+button('views','Cambiar vista')+button('view:owner','Volver a mi agenda','main')+'</article>'
- return installPanel()+'<h1>Ajustes</h1>'+studio.settingsCard()+paperSettings()+'<article><h2>'+e(data.name)+'</h2><label>Al abrir<select id="start">'+opt({home:'Resumen de hoy',calendar:'Calendario mensual',cover:'Portada',book:'Agenda manuscrita',last:'Última vista'},get('start')||'home')+'</select></label>'+(data.role==='reader'&&data.scopes.includes('custody')?'<label>Colores de custodia<select id="family">'+opt({father:'Familia de Mikel',other:'Familia de Miryam'},palette())+'</select></label>':'')+'<h3>Mis calendarios</h3>'+data.scopes.map(k=>'<label class="check"><input type=checkbox data-scope="'+k+'" '+(scopes().includes(k)?'checked':'')+'>'+labels[k]+'</label>').join('')+'</article><article>'+button('push','Activar notificaciones')+button('unpush','Desactivar notificaciones')+(android?button('widget','Añadir widget a inicio')+button('removeWidget','Desvincular Agenda · Hoy'):'')+button('unlink','Desvincular teléfono')+'</article><small>Los permisos se gestionan desde el ordenador. Esta agenda requiere Internet.</small>'}
+ return installPanel()+'<h1>Ajustes</h1>'+studio.settingsCard()+paperSettings()+'<article><h2>'+e(data.name)+'</h2><label>Al abrir<select id="start">'+opt({home:'Resumen de hoy',calendar:'Calendario mensual',cover:'Portada',book:'Agenda manuscrita',last:'Última vista'},get('start')||'home')+'</select></label>'+(data.role==='reader'&&data.scopes.includes('custody')?'<label>Colores de custodia<select id="family">'+opt({father:'Familia de Mikel',other:'Familia de Miryam'},palette())+'</select></label>':'')+'<h3>Mis calendarios</h3>'+data.scopes.map(k=>'<label class="check"><input type=checkbox data-scope="'+k+'" '+(scopes().includes(k)?'checked':'')+'>'+labels[k]+'</label>').join('')+'</article><article>'+button('push','Activar notificaciones')+button('unpush','Desactivar notificaciones')+(android?button('widget','Instalar o actualizar widget · 2.1')+button('removeWidget','Desvincular Agenda · Hoy'):'')+button('unlink','Desvincular teléfono')+'</article><small>Los permisos se gestionan desde el ordenador. Esta agenda requiere Internet.</small>'}
 function render(){
  const nav={home:['⌂','Hoy'],calendar:['▦','Mes'],book:['✎','Agenda'],inbox:['♡','Avisos'],settings:['⚙','Ajustes']}
  if(!nav[tab])tab='home'
